@@ -1,0 +1,58 @@
+# Builds the Tag Android app on GitHub's servers and publishes the APK.
+# Download it from the "Tag APK (latest build)" release, or from the run's
+# Artifacts section under the Actions tab.
+name: Build APK
+
+on:
+  push:
+    branches: [main, master, 'claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build apk --release
+
+      - name: Name the APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk tag.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tag-apk
+          path: tag.apk
+
+      - name: Publish to the "latest build" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: Tag APK (latest build)
+          prerelease: true
+          body: |
+            Latest Tag build from `${{ github.ref_name }}` (commit ${{ github.sha }}).
+            Download **tag.apk** on your Android phone and open it to install
+            (allow "Install unknown apps" for your browser when asked).
+          files: tag.apk
