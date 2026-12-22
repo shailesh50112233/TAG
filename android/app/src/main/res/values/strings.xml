@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_description">Lets Tag perform the swipes, taps and navigation you ask for by voice — for example “swipe up” in Instagram. Tag acts only when you give a command and does not collect what is on your screen. Press the accessibility button to give Tag a command from inside any app.</string>
+</resources>
