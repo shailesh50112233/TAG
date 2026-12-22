@@ -105,7 +105,7 @@ class TagVoiceService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(NotificationChannel(
-                CHANNEL, "Hands-free listening", NotificationManager.IMPORTANCE_LOW))
+                CHANNEL, "Tag auto mode", NotificationManager.IMPORTANCE_LOW))
         }
         val open = PendingIntent.getActivity(this, 0,
             Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -113,8 +113,8 @@ class TagVoiceService : Service() {
             Intent(this, TagVoiceService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
         val n = b.setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Tag is listening")
-            .setContentText("Say “Hey Tag, open YouTube” · “हे टैग, यूट्यूब खोलो”")
+            .setContentTitle("Tag auto mode is on")
+            .setContentText("Say “Hey Tag, open YouTube and play Arijit Singh”")
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())

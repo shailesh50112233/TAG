@@ -283,7 +283,7 @@ class _StatusLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final on = a.handsFree;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(on ? 'Hands-free on' : 'Tap the mic to talk',
+      Text(on ? 'Auto mode on' : 'Tap the mic to talk',
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
       Row(children: [
         Container(
@@ -378,13 +378,13 @@ class _HandsFreeBanner extends StatelessWidget {
           const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Hands-free mode',
+              const Text('Auto mode',
                   style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900)),
               const SizedBox(height: 4),
               Text(
                   on
-                      ? 'Say “Hey Tag, open YouTube” — even with Tag closed or the phone locked.'
-                      : 'Turn on to use Tag without opening the app.',
+                      ? 'Say “Hey Tag, open YouTube and play Arijit Singh” — Tag stays closed.'
+                      : 'Turn on to use your phone by voice, without opening Tag.',
                   style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 13.5, height: 1.35)),
             ]),
           ),

@@ -44,7 +44,8 @@ class DeviceActions(private val ctx: Context) : MethodChannel.MethodCallHandler 
                 "globalAction" -> result.success(
                     TagAccessibilityService.instance?.global(call.argument<String>("action") ?: "") ?: false)
                 "openApp" -> result.success(openApp(call.argument<String>("target") ?: ""))
-                "youtube" -> result.success(youtube(call.argument<String>("query") ?: ""))
+                "youtube" -> result.success(youtube(
+                    call.argument<String>("query") ?: "", call.argument<Boolean>("play") ?: false))
                 "webSearch" -> result.success(webSearch(call.argument<String>("query") ?: ""))
                 "call" -> result.success(placeCall(
                     call.argument<String>("number") ?: "", call.argument<Boolean>("dialOnly") ?: false))
@@ -92,9 +93,14 @@ class DeviceActions(private val ctx: Context) : MethodChannel.MethodCallHandler 
         return launch(pm.getLaunchIntentForPackage(match.activityInfo.packageName) ?: return false)
     }
 
-    private fun youtube(q: String): Boolean {
-        val app = Intent(Intent.ACTION_SEARCH).setPackage("com.google.android.youtube").putExtra("query", q)
-        return launch(app) || launch(Intent(Intent.ACTION_VIEW,
+    /** Opens the YouTube app on the search for [q]; with [play], starts the top video. */
+    private fun youtube(q: String, play: Boolean): Boolean {
+        val app = Intent(Intent.ACTION_SEARCH).setPackage(TagAccessibilityService.YOUTUBE).putExtra("query", q)
+        if (launch(app)) {
+            if (play) TagAccessibilityService.instance?.playFirstYouTubeResult(q)
+            return true
+        }
+        return launch(Intent(Intent.ACTION_VIEW,
             Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(q))))
     }
 

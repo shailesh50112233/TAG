@@ -79,6 +79,16 @@ class Assistant extends ChangeNotifier {
 
   Future<void> setHandsFree(bool on) async {
     if (on) {
+      // Auto mode opens and drives other apps, which needs the accessibility service.
+      if (!await device.isAccessibilityEnabled()) {
+        _say('One step left: turn on Tag in Accessibility settings, then enable Auto mode again.',
+            'एक काम बाकी है: Accessibility सेटिंग में Tag चालू करें, फिर Auto mode दोबारा चालू करें।',
+            hindi: lang == ListenLang.hindi, ok: false);
+        await device.openAccessibilitySettings();
+        handsFree = false;
+        notifyListeners();
+        return;
+      }
       final ok = await device.startHandsFree();
       handsFree = ok;
       if (!ok) {
@@ -198,7 +208,6 @@ class Assistant extends ChangeNotifier {
 
   Future<void> _execute(TagCommand c) async {
     final h = c.hindi || lang == ListenLang.hindi;
-    final sim = device.simulated ? ' (demo)' : '';
 
     if (c.sensitive && confirmSensitive && confirm != null) {
       final target = c.number ?? c.query ?? '';
@@ -214,10 +223,11 @@ class Assistant extends ChangeNotifier {
         final q = c.query ?? '';
         final ok = q.isEmpty
             ? await device.openApp(CommandParser.apps['youtube']!)
-            : await device.youtubeSearch(q);
-        return _say(q.isEmpty ? 'Opening YouTube.' : 'Searching YouTube for “$q”.',
-            q.isEmpty ? 'यूट्यूब खोल रहा हूँ।' : 'यूट्यूब पर “$q” खोज रहा हूँ।',
-            hindi: h, chip: 'YouTube$sim', ok: ok);
+            : await device.youtubePlay(q);
+        // Silent: the song itself starts playing, so Tag shouldn't talk over it.
+        return _say(q.isEmpty ? 'Opening YouTube.' : 'Playing “$q” on YouTube.',
+            q.isEmpty ? 'यूट्यूब खोल रहा हूँ।' : 'यूट्यूब पर “$q” चला रहा हूँ।',
+            hindi: h, chip: q.isEmpty ? 'YouTube' : '▶ YouTube: $q', ok: ok, silent: q.isNotEmpty);
 
       case TagIntent.call:
         var number = c.number;
@@ -225,7 +235,7 @@ class Assistant extends ChangeNotifier {
         if (number == null) {
           if (device.simulated && c.query != null) {
             return _say('Calling ${c.query}.', '${c.query} को कॉल कर रहा हूँ।',
-                hindi: h, chip: 'Call$sim');
+                hindi: h, chip: 'Call');
           }
           return _say('I couldn’t find that number. Try “call 98765 43210”.',
               'नंबर नहीं मिला। बोलें “कॉल 98765 43210”।', hindi: h, ok: false);
@@ -233,11 +243,11 @@ class Assistant extends ChangeNotifier {
         // In hands-free mode nobody can tap “Confirm”, so open the dialer instead.
         final ok = await device.call(number, dialOnly: background && confirmSensitive);
         return _say('Calling ${c.query ?? number}.', '${c.query ?? number} को कॉल कर रहा हूँ।',
-            hindi: h, chip: 'Call $number$sim', ok: ok);
+            hindi: h, chip: 'Call $number', ok: ok);
 
       case TagIntent.whatsapp:
         final ok = await device.whatsapp(c.number ?? '', c.query ?? '');
-        return _say('Opening WhatsApp.', 'व्हाट्सएप खोल रहा हूँ।', hindi: h, chip: 'WhatsApp$sim', ok: ok);
+        return _say('Opening WhatsApp.', 'व्हाट्सएप खोल रहा हूँ।', hindi: h, chip: 'WhatsApp', ok: ok);
 
       case TagIntent.openApp:
         final name = (c.query ?? '').trim();
@@ -249,7 +259,7 @@ class Assistant extends ChangeNotifier {
         final shown = name.isEmpty ? name : name[0].toUpperCase() + name.substring(1);
         return _say(ok ? 'Opening $shown.' : 'I couldn’t find an app called $shown.',
             ok ? '$shown खोल रहा हूँ।' : '$shown नाम का ऐप नहीं मिला।',
-            hindi: h, chip: 'Open $shown$sim', ok: ok);
+            hindi: h, chip: 'Open $shown', ok: ok);
 
       case TagIntent.swipeUp:
       case TagIntent.swipeDown:
@@ -258,7 +268,7 @@ class Assistant extends ChangeNotifier {
         final dir = c.intent.name.replaceFirst('swipe', '').toLowerCase();
         final ok = await _needsAccessibility(() => device.gesture(dir), h);
         if (ok == null) return;
-        return _say('', '', hindi: h, chip: 'Swipe $dir$sim', ok: ok, silent: true);
+        return _say('', '', hindi: h, chip: 'Swipe $dir', ok: ok, silent: true);
 
       case TagIntent.tap:
         final ok = await _needsAccessibility(
@@ -266,12 +276,12 @@ class Assistant extends ChangeNotifier {
         if (ok == null) return;
         return _say(ok ? '' : 'I couldn’t find “${c.query}” on screen.',
             ok ? '' : 'स्क्रीन पर “${c.query}” नहीं मिला।',
-            hindi: h, chip: 'Tap ${c.query ?? 'centre'}$sim', ok: ok, silent: ok);
+            hindi: h, chip: 'Tap ${c.query ?? 'centre'}', ok: ok, silent: ok);
 
       case TagIntent.doubleTap:
         final ok = await _needsAccessibility(() => device.tapCenter(double: true), h);
         if (ok == null) return;
-        return _say('Liked.', 'लाइक कर दिया।', hindi: h, chip: 'Double tap$sim', ok: ok);
+        return _say('Liked.', 'लाइक कर दिया।', hindi: h, chip: 'Double tap', ok: ok);
 
       case TagIntent.back:
       case TagIntent.home:
@@ -286,7 +296,7 @@ class Assistant extends ChangeNotifier {
           TagIntent.notifications: 'Notifications', TagIntent.screenshot: 'Screenshot',
           TagIntent.lockScreen: 'Lock screen',
         };
-        return _say('', '', hindi: h, chip: '${labels[c.intent]}$sim', ok: ok, silent: true);
+        return _say('', '', hindi: h, chip: '${labels[c.intent]}', ok: ok, silent: true);
 
       case TagIntent.volumeUp:
       case TagIntent.volumeDown:
@@ -296,19 +306,19 @@ class Assistant extends ChangeNotifier {
         return _say(
             {'up': 'Volume up.', 'down': 'Volume down.', 'mute': 'Muted.'}[dir]!,
             {'up': 'आवाज़ बढ़ा दी।', 'down': 'आवाज़ कम कर दी।', 'mute': 'म्यूट कर दिया।'}[dir]!,
-            hindi: h, chip: 'Volume $dir$sim', ok: ok);
+            hindi: h, chip: 'Volume $dir', ok: ok);
 
       case TagIntent.torchOn:
       case TagIntent.torchOff:
         final on = c.intent == TagIntent.torchOn;
         final ok = await device.torch(on);
         return _say(on ? 'Torch on.' : 'Torch off.', on ? 'टॉर्च चालू।' : 'टॉर्च बंद।',
-            hindi: h, chip: 'Torch ${on ? 'on' : 'off'}$sim', ok: ok);
+            hindi: h, chip: 'Torch ${on ? 'on' : 'off'}', ok: ok);
 
       case TagIntent.webSearch:
         final ok = await device.webSearch(c.query ?? '');
         return _say('Searching the web for “${c.query}”.', '“${c.query}” खोज रहा हूँ।',
-            hindi: h, chip: 'Google$sim', ok: ok);
+            hindi: h, chip: 'Google', ok: ok);
 
       case TagIntent.time:
         final t = TimeOfDay.now();

@@ -93,13 +93,13 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 onTap: a.device.openAccessibilitySettings,
               ),
             ),
-            section('Hands-free'),
+            section('Auto mode'),
             Card(
               child: Column(children: [
                 SwitchListTile(
-                  title: const Text('Listen in the background'),
+                  title: const Text('Auto mode'),
                   subtitle: const Text(
-                      'Say “Hey Tag …” any time — Tag closed, screen off or locked. Shows a notification while on.'),
+                      'Say “Hey Tag …” any time, like Siri or Gemini — Tag closed, screen off or locked. Shows a notification while on.'),
                   value: a.handsFree,
                   onChanged: (v) async {
                     await a.setHandsFree(v);

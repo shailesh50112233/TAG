@@ -120,12 +120,18 @@ class CommandParser {
     // ---------- YouTube ----------
     final yt = RegExp(r'(youtube|यूट्यूब|यू ट्यूब)');
     if (yt.hasMatch(s) && !_isJustOpen(s, yt)) {
-      final q = _stripWords(s, [
+      // "open YouTube and search …" / "यूट्यूब खोलो और … चलाओ": drop the opening clause only,
+      // so titles that contain "and" stay intact.
+      final rest = s.replaceFirst(
+          RegExp(r'^(?:please\s+)?(?:open\s+)?(?:youtube|यूट्यूब|यू ट्यूब)\s*(?:kholo|खोलो|open)?\s*'
+              r'(?:and then|and|then|aur|phir|और|फिर)\s+'),
+          '');
+      final q = _stripWords(rest, [
         'on youtube', 'in youtube', 'youtube par', 'youtube pe', 'youtube me', 'youtube mein',
         'youtube', 'यूट्यूब पर', 'यूट्यूब पे', 'यूट्यूब में', 'यूट्यूब', 'यू ट्यूब',
-        'search for', 'search', 'play', 'open', 'find', 'watch', 'video of', 'videos of',
+        'search for', 'search', 'play', 'bajao', 'baja do', 'sunao', 'बजाओ', 'सुनाओ', 'open', 'find', 'watch', 'video of', 'videos of',
         'chalao', 'chala do', 'lagao', 'laga do', 'dikhao', 'khojo', 'dhundo', 'search karo',
-        'चलाओ', 'चला दो', 'लगाओ', 'लगा दो', 'दिखाओ', 'खोजो', 'ढूंढो', 'सर्च करो', 'पर', 'का', 'की', 'के',
+        'चलाओ', 'चला दो', 'लगाओ', 'लगा दो', 'दिखाओ', 'खोजो', 'ढूंढो', 'सर्च करो', 'पर', 'का', 'की', 'के', 'ka', 'ki', 'ke',
         'video', 'वीडियो', 'gaana', 'गाना', 'song',
       ]);
       return c(TagIntent.youtube, q: q.isEmpty ? null : q);

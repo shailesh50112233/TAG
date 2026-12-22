@@ -8,6 +8,27 @@ import 'package:tag/services/voice_biometrics.dart';
 void main() {
   final p = CommandParser();
 
+  group('Auto mode YouTube', () {
+    test('open youtube and search for a song', () {
+      final c = p.parse('Hey Tag, open YouTube and search for Arijit Singh song');
+      expect(c.intent, TagIntent.youtube);
+      expect(c.query, 'arijit singh');
+    });
+    test('titles keep their "and"', () {
+      expect(p.parse('play tom and jerry on youtube').query, 'tom and jerry');
+    });
+    test('hinglish', () {
+      final c = p.parse('youtube kholo aur arijit singh ka gaana bajao');
+      expect(c.intent, TagIntent.youtube);
+      expect(c.query, 'arijit singh');
+    });
+    test('hindi', () {
+      final c = p.parse('हे टैग यूट्यूब खोलो और अरिजीत सिंह का गाना चलाओ');
+      expect(c.intent, TagIntent.youtube);
+      expect(c.query, 'अरिजीत सिंह');
+    });
+  });
+
   group('English', () {
     test('youtube search', () {
       final c = p.parse('Search lofi beats on YouTube');

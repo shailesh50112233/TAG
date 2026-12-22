@@ -43,7 +43,8 @@ class DeviceController {
   Future<bool> globalAction(String action) => _invoke('globalAction', {'action': action});
 
   Future<bool> openApp(String packageOrAction) => _invoke('openApp', {'target': packageOrAction});
-  Future<bool> youtubeSearch(String q) => _invoke('youtube', {'query': q});
+  /// Opens the real YouTube app, searches [q] and starts the top video.
+  Future<bool> youtubePlay(String q) => _invoke('youtube', {'query': q, 'play': true});
   Future<bool> webSearch(String q) => _invoke('webSearch', {'query': q});
   Future<bool> call(String number, {bool dialOnly = false}) =>
       _invoke('call', {'number': number, 'dialOnly': dialOnly});

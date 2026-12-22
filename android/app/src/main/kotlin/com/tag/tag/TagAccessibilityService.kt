@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -20,8 +21,9 @@ import android.widget.Toast
 /**
  * Performs gestures and global actions inside whatever app is on screen
  * (Instagram, YouTube…). It never reads or stores screen content on its own:
- * it acts only when Tag gives it a command, and [tapText] looks for a label
- * only when the user asked to tap it.
+ * it acts only when Tag gives it a command. [tapText] looks for a label only
+ * when the user asked to tap it, and [playFirstYouTubeResult] looks at
+ * YouTube's results only right after the user asked Tag to play something.
  *
  * Pressing the system accessibility button starts a voice command while the
  * user stays inside the other app; the recognised text is sent to Dart.
@@ -30,7 +32,14 @@ class TagAccessibilityService : AccessibilityService() {
 
     companion object {
         @Volatile var instance: TagAccessibilityService? = null
+        const val YOUTUBE = "com.google.android.youtube"
+        private val DURATION_TEXT = Regex("^\\d{1,2}(:\\d{2}){1,2}$")
+        private val DURATION_DESC = Regex(
+            "\\d+\\s*(second|minute|hour|सेकंड|मिनट|घंटे)|play video|वीडियो चलाएं", RegexOption.IGNORE_CASE)
+        private val SKIP = Regex("shorts|sponsored|\\bad\\b|विज्ञापन|प्रायोजित", RegexOption.IGNORE_CASE)
     }
+
+    private var playJob: Runnable? = null
 
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -56,6 +65,7 @@ class TagAccessibilityService : AccessibilityService() {
             buttonCallback?.let { accessibilityButtonController.unregisterAccessibilityButtonCallback(it) }
         }
         recognizer?.destroy()
+        playJob?.let { main.removeCallbacks(it) }
         instance = null
         super.onDestroy()
     }
@@ -118,6 +128,74 @@ class TagAccessibilityService : AccessibilityService() {
             else -> return false
         }
         return performGlobalAction(a)
+    }
+
+    // ------------------------------------------------------ YouTube autoplay
+
+    /**
+     * Waits (up to ~10 s) for YouTube to show the results for [query], then
+     * taps the first real video, skipping Shorts and ads, so the song starts.
+     * If nothing suitable appears the results page is simply left open.
+     */
+    fun playFirstYouTubeResult(query: String) = main.post {
+        playJob?.let { main.removeCallbacks(it) }
+        val started = SystemClock.uptimeMillis()
+        val word = query.trim().split(Regex("\\s+")).maxByOrNull { it.length } ?: ""
+        val job = object : Runnable {
+            override fun run() {
+                val root = rootInActiveWindow
+                // The query must be on screen, so a previous results page is never used.
+                if (root != null && root.packageName == YOUTUBE &&
+                    (word.isEmpty() || root.findAccessibilityNodeInfosByText(word).isNotEmpty())) {
+                    firstVideo(root)?.let { if (click(it)) { playJob = null; return } }
+                }
+                if (SystemClock.uptimeMillis() - started < 10_000) main.postDelayed(this, 350)
+                else playJob = null
+            }
+        }
+        playJob = job
+        main.postDelayed(job, 800)
+    }
+
+    private fun firstVideo(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val s = screen()
+        var best: AccessibilityNodeInfo? = null
+        var bestTop = Int.MAX_VALUE
+        val r = Rect()
+        val stack = ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        var seen = 0
+        while (stack.isNotEmpty() && seen++ < 1500) {
+            val n = stack.removeLast()
+            for (i in 0 until n.childCount) n.getChild(i)?.let { stack.add(it) }
+            if (!n.isVisibleToUser) continue
+            val desc = n.contentDescription?.toString() ?: ""
+            val text = n.text?.toString()?.trim() ?: ""
+            val looksLikeVideo = DURATION_DESC.containsMatchIn(desc) || DURATION_TEXT.matches(text)
+            if (!looksLikeVideo || SKIP.containsMatchIn(desc)) continue
+            n.getBoundsInScreen(r)
+            if (r.top < s.height() * 0.12f) continue // toolbar / search box
+            val target = clickableAncestor(n) ?: continue
+            val tr = Rect().also { target.getBoundsInScreen(it) }
+            if (tr.width() < s.width() * 0.5f) continue // filter chips, small buttons
+            if (tr.top < bestTop) { best = target; bestTop = tr.top }
+        }
+        return best
+    }
+
+    private fun clickableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var n: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (n != null && depth++ < 8) {
+            if (n.isClickable) return n
+            n = n.parent
+        }
+        return null
+    }
+
+    private fun click(n: AccessibilityNodeInfo): Boolean {
+        if (n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+        val r = Rect().also { n.getBoundsInScreen(it) }
+        return dispatch(Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }, 40)
     }
 
     // -------------------------------------------------- in-app voice capture
