@@ -26,6 +26,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
 
       - uses: subosito/flutter-action@v2
         with:
@@ -35,7 +36,14 @@ jobs:
 
       - run: flutter pub get
       - run: flutter test
-      - run: flutter build apk --release
+      # Maven Central sometimes answers "429 Too Many Requests"; try again.
+      - name: Build APK (retries on network errors)
+        run: |
+          for i in 1 2 3; do
+            flutter build apk --release && exit 0
+            echo "Build attempt $i failed; retrying in 60s"; sleep 60
+          done
+          exit 1
 
       - name: Name the APK
         run: cp build/app/outputs/flutter-apk/app-release.apk tag.apk
