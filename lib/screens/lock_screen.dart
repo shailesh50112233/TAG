@@ -165,7 +165,7 @@ class _LockScreenState extends State<LockScreen> {
                       _pinError = null;
                     }),
                     child: Text(_usePin ? 'Use my voice instead' : 'Use PIN instead',
-                        style: const TextStyle(color: TagColors.clayDeep)),
+                        style: const TextStyle(color: TagColors.brandDeep)),
                   ),
               ]),
             ),

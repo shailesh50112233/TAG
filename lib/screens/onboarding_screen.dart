@@ -12,48 +12,70 @@ class OnboardingScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const TagMark(),
-                const Spacer(),
-                const Center(child: VoiceOrb(active: false, size: 96)),
-                const SizedBox(height: 28),
-                Text('Your phone,\nby voice.', style: t.displaySmall),
-                const SizedBox(height: 12),
-                Text('Tag is a personal assistant that listens in English and हिंदी, '
-                    'and does things for you — open apps, search YouTube, place calls, '
-                    'and swipe through Instagram hands-free.', style: t.bodyLarge),
-                const SizedBox(height: 28),
-                const _Feature(Icons.record_voice_over_outlined, 'Voice match',
-                    'Only your voice unlocks Tag. Your voiceprint stays encrypted on this device.'),
-                const _Feature(Icons.touch_app_outlined, 'Real device control',
-                    'Swipe, tap, like, back, home — in any app, through Android Accessibility.'),
-                const _Feature(Icons.translate_rounded, 'Hindi + English',
-                    '“Swipe up”, “अगली रील”, “Instagram kholo” — all understood.'),
-                const Spacer(),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(onPressed: onStart, child: const Text('Train my voice')),
-                ),
-                if (kIsWeb && onSkip != null)
-                  Center(
-                    child: TextButton(
-                      onPressed: onSkip,
-                      child: const Text('Skip — try the assistant demo',
-                          style: TextStyle(color: TagColors.clayDeep)),
-                    ),
+      backgroundColor: TagColors.yellow,
+      body: Column(children: [
+        // Yellow brand header.
+        SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 28),
+            child: Column(children: [
+              const TagMark(size: 56, ink: TagColors.ink),
+              const SizedBox(height: 6),
+              const Text('India’s Voice Assistant',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: TagColors.ink)),
+              const SizedBox(height: 18),
+              const VoiceOrb(active: false, size: 84),
+            ]),
+          ),
+        ),
+        // White sheet with the pitch.
+        Expanded(
+          child: Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: scheme.surface,
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 26, 24, 16),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Your phone,\nby voice.', style: t.displaySmall),
+                      const SizedBox(height: 18),
+                      const _Feature(Icons.record_voice_over_rounded, 'Voice match',
+                          'Only your voice unlocks Tag. Your voiceprint stays encrypted on this phone.'),
+                      const _Feature(Icons.bolt_rounded, 'Hands-free',
+                          '“Hey Tag, open YouTube” — works with Tag closed, even on the lock screen.'),
+                      const _Feature(Icons.translate_rounded, 'Hindi + English',
+                          '“Swipe up”, “अगली रील”, “Instagram kholo” — all understood.'),
+                      const Spacer(),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(onPressed: onStart, child: const Text('Train my voice')),
+                      ),
+                      if (kIsWeb && onSkip != null)
+                        Center(
+                          child: TextButton(
+                            onPressed: onSkip,
+                            child: const Text('Skip — try the assistant demo',
+                                style: TextStyle(color: TagColors.brand, fontWeight: FontWeight.w800)),
+                          ),
+                        ),
+                    ]),
                   ),
-              ]),
+                ),
+              ),
             ),
           ),
         ),
-      ),
+      ]),
     );
   }
 }
@@ -67,19 +89,18 @@ class _Feature extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: 14),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-              color: TagColors.clay.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
-          child: Icon(icon, size: 20, color: TagColors.clayDeep),
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(color: TagColors.yellowSoft, borderRadius: BorderRadius.circular(12)),
+          child: Icon(icon, size: 22, color: TagColors.ink),
         ),
         const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(title, style: t.titleMedium),
+            Text(title, style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
             const SizedBox(height: 2),
             Text(body, style: t.bodyMedium),
           ]),

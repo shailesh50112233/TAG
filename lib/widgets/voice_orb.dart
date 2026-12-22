@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
 
-/// The breathing clay orb: idle it drifts gently, listening it pulses with
+/// The breathing green orb: idle it drifts gently, listening it pulses with
 /// the microphone level.
 class VoiceOrb extends StatefulWidget {
   final bool active;
@@ -85,7 +85,7 @@ class _OrbPainter extends CustomPainter {
             c,
             r,
             Paint()
-              ..color = TagColors.clay.withValues(alpha: (1 - p) * 0.28)
+              ..color = TagColors.brand.withValues(alpha: (1 - p) * 0.28)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 2);
       }
@@ -96,7 +96,7 @@ class _OrbPainter extends CustomPainter {
         c,
         base * (1.12 + (active ? level * 0.12 : 0.03 * math.sin(phase))),
         Paint()
-          ..color = TagColors.clay.withValues(alpha: 0.16)
+          ..color = TagColors.brand.withValues(alpha: 0.16)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18));
 
     // Organic blob body.
@@ -117,7 +117,7 @@ class _OrbPainter extends CustomPainter {
           ..shader = RadialGradient(
             center: Alignment(-0.35 + 0.1 * math.sin(phase), -0.4),
             radius: 1.1,
-            colors: const [Color(0xFFEFA582), TagColors.clay, TagColors.clayDeep],
+            colors: const [Color(0xFF3DBE52), TagColors.brand, TagColors.brandDeep],
             stops: const [0, 0.55, 1],
           ).createShader(Rect.fromCircle(center: c, radius: base)));
   }
@@ -126,27 +126,23 @@ class _OrbPainter extends CustomPainter {
   bool shouldRepaint(_OrbPainter old) => true;
 }
 
-/// Tag's wordmark: a serif "tag" beside a small clay dot.
+/// Tag's wordmark: chunky lowercase "ta" in ink with a green "g".
 class TagMark extends StatelessWidget {
   final double size;
-  const TagMark({super.key, this.size = 28});
+  final Color? ink;
+  const TagMark({super.key, this.size = 28, this.ink});
 
   @override
   Widget build(BuildContext context) {
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Container(
-        width: size * 0.42,
-        height: size * 0.42,
-        decoration: const BoxDecoration(color: TagColors.clay, shape: BoxShape.circle),
-      ),
-      SizedBox(width: size * 0.25),
-      Text('tag',
-          style: TextStyle(
-              fontFamily: 'serif',
-              fontSize: size,
-              fontWeight: FontWeight.w500,
-              letterSpacing: -0.5,
-              color: Theme.of(context).colorScheme.onSurface)),
-    ]);
+    final base = TextStyle(
+        fontSize: size,
+        fontWeight: FontWeight.w900,
+        letterSpacing: -size * 0.06,
+        height: 1,
+        color: ink ?? Theme.of(context).colorScheme.onSurface);
+    return Text.rich(TextSpan(children: [
+      TextSpan(text: 'ta', style: base),
+      TextSpan(text: 'g', style: base.copyWith(color: TagColors.brand)),
+    ]));
   }
 }

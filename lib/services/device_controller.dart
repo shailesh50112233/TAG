@@ -45,7 +45,8 @@ class DeviceController {
   Future<bool> openApp(String packageOrAction) => _invoke('openApp', {'target': packageOrAction});
   Future<bool> youtubeSearch(String q) => _invoke('youtube', {'query': q});
   Future<bool> webSearch(String q) => _invoke('webSearch', {'query': q});
-  Future<bool> call(String number) => _invoke('call', {'number': number});
+  Future<bool> call(String number, {bool dialOnly = false}) =>
+      _invoke('call', {'number': number, 'dialOnly': dialOnly});
   Future<String?> findContact(String name) async {
     if (simulated) return null;
     try {
@@ -59,4 +60,9 @@ class DeviceController {
       _invoke('whatsapp', {'number': number, 'text': text});
   Future<bool> volume(String direction) => _invoke('volume', {'direction': direction});
   Future<bool> torch(bool on) => _invoke('torch', {'on': on});
+
+  // Hands-free (always-listening foreground service).
+  Future<bool> startHandsFree() => _invoke('startHandsFree');
+  Future<bool> stopHandsFree() => _invoke('stopHandsFree');
+  Future<bool> isHandsFreeRunning() async => simulated ? false : await _invoke('isHandsFreeRunning');
 }

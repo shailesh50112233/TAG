@@ -7,7 +7,8 @@ import '../theme.dart';
 class SettingsScreen extends StatefulWidget {
   final Assistant assistant;
   final VoidCallback onLock;
-  const SettingsScreen({super.key, required this.assistant, required this.onLock});
+  final bool embedded; // shown as a bottom-nav tab rather than a pushed page
+  const SettingsScreen({super.key, required this.assistant, required this.onLock, this.embedded = false});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -58,7 +59,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     if (ok == true) {
       await SecurityStore().wipe();
       if (!mounted) return;
-      Navigator.of(context).pop();
+      if (!widget.embedded) Navigator.of(context).pop();
       widget.onLock();
     }
   }
@@ -69,7 +70,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     Widget section(String s) => Padding(
           padding: const EdgeInsets.fromLTRB(4, 24, 4, 8),
           child: Text(s.toUpperCase(),
-              style: t.labelSmall?.copyWith(letterSpacing: 1.1, color: TagColors.clayDeep)),
+              style: t.labelSmall?.copyWith(letterSpacing: 1.1, color: TagColors.brandDeep)),
         );
 
     return Scaffold(
@@ -77,13 +78,13 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 620),
-          child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
+          child: ListView(padding: EdgeInsets.fromLTRB(16, 0, 16, widget.embedded ? 120 : 32), children: [
             section('Device control'),
             Card(
               child: ListTile(
                 leading: Icon(
                     _accessibility == true ? Icons.check_circle_rounded : Icons.accessibility_new_rounded,
-                    color: _accessibility == true ? TagColors.success : TagColors.clay),
+                    color: _accessibility == true ? TagColors.success : TagColors.brand),
                 title: const Text('Accessibility service'),
                 subtitle: Text(_accessibility == true
                     ? 'On — Tag can swipe, tap and navigate in any app. Press the accessibility button to talk to Tag from inside other apps.'
@@ -91,6 +92,32 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: a.device.openAccessibilitySettings,
               ),
+            ),
+            section('Hands-free'),
+            Card(
+              child: Column(children: [
+                SwitchListTile(
+                  title: const Text('Listen in the background'),
+                  subtitle: const Text(
+                      'Say “Hey Tag …” any time — Tag closed, screen off or locked. Shows a notification while on.'),
+                  value: a.handsFree,
+                  onChanged: (v) async {
+                    await a.setHandsFree(v);
+                    if (mounted) setState(() {});
+                  },
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: const Text('Voice match before unlocking'),
+                  subtitle: const Text(
+                      'When the phone is locked, Tag asks for your pass-phrase before it wakes the screen and opens the unlock prompt.'),
+                  value: a.voiceWhenLocked,
+                  onChanged: (v) => setState(() {
+                    a.voiceWhenLocked = v;
+                    a.savePrefs();
+                  }),
+                ),
+              ]),
             ),
             section('Voice'),
             Card(
@@ -138,7 +165,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   leading: const Icon(Icons.lock_outline_rounded),
                   title: const Text('Lock Tag now'),
                   onTap: () {
-                    Navigator.of(context).pop();
+                    if (!widget.embedded) Navigator.of(context).pop();
                     widget.onLock();
                   },
                 ),

@@ -46,12 +46,56 @@ class Assistant extends ChangeNotifier {
   /// Set by the app shell; false while the voice lock screen is showing.
   bool unlocked = false;
 
-  Future<void> init() async {
+  /// Hands-free: a foreground service keeps listening for “Hey Tag” even
+  /// when Tag is closed or the screen is locked.
+  bool handsFree = false;
+
+  /// Ask for the voice pass-phrase before unlocking from hands-free mode.
+  bool voiceWhenLocked = true;
+
+  /// True inside the background engine the hands-free service runs.
+  bool background = false;
+
+  Future<void> loadPrefs() async {
     final p = await SharedPreferences.getInstance();
+    await p.reload();
     lang = ListenLang.values[p.getInt('lang') ?? 0];
     speakReplies = p.getBool('speak') ?? true;
     confirmSensitive = p.getBool('confirm') ?? true;
     darkMode = p.getBool('dark') ?? false;
+    handsFree = p.getBool('handsFree') ?? false;
+    voiceWhenLocked = p.getBool('voiceWhenLocked') ?? true;
+  }
+
+  /// Minimal start-up for the hands-free service's background engine.
+  Future<void> initBackground() async {
+    background = true;
+    unlocked = true;
+    await loadPrefs();
+    try {
+      await _tts.setSpeechRate(0.5);
+    } catch (_) {}
+  }
+
+  Future<void> setHandsFree(bool on) async {
+    if (on) {
+      final ok = await device.startHandsFree();
+      handsFree = ok;
+      if (!ok) {
+        _say('Allow the microphone and notifications so Tag can listen in the background.',
+            'बैकग्राउंड में सुनने के लिए माइक्रोफ़ोन और नोटिफ़िकेशन की अनुमति दें।',
+            hindi: lang == ListenLang.hindi, ok: false);
+      }
+    } else {
+      await device.stopHandsFree();
+      handsFree = false;
+    }
+    await savePrefs();
+  }
+
+  Future<void> init() async {
+    await loadPrefs();
+    if (handsFree) handsFree = await device.isHandsFreeRunning();
     device.setBackgroundCommandHandler((t) async {
       // Commands from the accessibility button run only while Tag is unlocked.
       if (!unlocked) {
@@ -94,6 +138,8 @@ class Assistant extends ChangeNotifier {
     await p.setBool('speak', speakReplies);
     await p.setBool('confirm', confirmSensitive);
     await p.setBool('dark', darkMode);
+    await p.setBool('handsFree', handsFree);
+    await p.setBool('voiceWhenLocked', voiceWhenLocked);
     notifyListeners();
   }
 
@@ -184,7 +230,8 @@ class Assistant extends ChangeNotifier {
           return _say('I couldn’t find that number. Try “call 98765 43210”.',
               'नंबर नहीं मिला। बोलें “कॉल 98765 43210”।', hindi: h, ok: false);
         }
-        final ok = await device.call(number);
+        // In hands-free mode nobody can tap “Confirm”, so open the dialer instead.
+        final ok = await device.call(number, dialOnly: background && confirmSensitive);
         return _say('Calling ${c.query ?? number}.', '${c.query ?? number} को कॉल कर रहा हूँ।',
             hindi: h, chip: 'Call $number$sim', ok: ok);
 
@@ -319,6 +366,16 @@ class Assistant extends ChangeNotifier {
         } catch (_) {}
       }();
     }
+  }
+
+  /// Speaks and waits until finished (used before recording in hands-free).
+  Future<void> speakAndWait(String en, String hi) async {
+    final h = lang == ListenLang.hindi;
+    try {
+      await _tts.awaitSpeakCompletion(true);
+      await _tts.setLanguage(h ? 'hi-IN' : 'en-IN');
+      await _tts.speak(h ? hi : en);
+    } catch (_) {}
   }
 
   void clear() {

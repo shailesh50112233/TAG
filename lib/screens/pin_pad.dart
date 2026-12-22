@@ -43,7 +43,7 @@ class PinPad extends StatelessWidget {
             height: 14,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: filled ? (error != null ? TagColors.danger : TagColors.clay) : Colors.transparent,
+              color: filled ? (error != null ? TagColors.danger : TagColors.brand) : Colors.transparent,
               border: Border.all(color: error != null ? TagColors.danger : scheme.outline, width: 1.5),
             ),
           );
@@ -122,7 +122,7 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
       body: SafeArea(
         child: Center(
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            const Icon(Icons.verified_user_outlined, color: TagColors.clay, size: 36),
+            const Icon(Icons.verified_user_outlined, color: TagColors.brand, size: 36),
             const SizedBox(height: 16),
             Text(_first.isEmpty ? 'Voice trained. Now a backup PIN.' : 'Confirm your PIN',
                 style: t.headlineSmall, textAlign: TextAlign.center),

@@ -97,7 +97,7 @@ class _EnrollScreenState extends State<EnrollScreen> {
                       width: done ? 28 : 10,
                       height: 10,
                       decoration: BoxDecoration(
-                        color: done ? TagColors.clay : Theme.of(context).colorScheme.outline,
+                        color: done ? TagColors.brand : Theme.of(context).colorScheme.outline,
                         borderRadius: BorderRadius.circular(5),
                       ),
                     );
