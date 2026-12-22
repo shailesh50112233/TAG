@@ -108,9 +108,20 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 ),
                 const Divider(height: 1),
                 SwitchListTile(
+                  title: const Text('Only respond after “Hey Tag”'),
+                  subtitle: const Text(
+                      'Off: just say “open Instagram” or “unlock my phone”. On: Tag ignores anything that doesn’t start with “Hey Tag”.'),
+                  value: a.requireWake,
+                  onChanged: (v) => setState(() {
+                    a.requireWake = v;
+                    a.savePrefs();
+                  }),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
                   title: const Text('Voice match before unlocking'),
                   subtitle: const Text(
-                      'When the phone is locked, Tag asks for your pass-phrase before it wakes the screen and opens the unlock prompt.'),
+                      'Extra check: when the phone is locked, Tag vibrates and listens for your pass-phrase before it opens the unlock screen.'),
                   value: a.voiceWhenLocked,
                   onChanged: (v) => setState(() {
                     a.voiceWhenLocked = v;

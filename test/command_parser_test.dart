@@ -8,6 +8,22 @@ import 'package:tag/services/voice_biometrics.dart';
 void main() {
   final p = CommandParser();
 
+  group('Auto mode extras', () {
+    test('unlock my phone is not lock', () {
+      expect(p.parse('unlock my phone').intent, TagIntent.unlockPhone);
+      expect(p.parse('lock my phone').intent, TagIntent.lockScreen);
+      expect(p.parse('फ़ोन खोलो').intent, TagIntent.unlockPhone);
+    });
+    test('misheard wake words', () {
+      expect(p.parse('hey take open instagram').query, 'instagram');
+      expect(p.parse('हे टेक इंस्टाग्राम खोलो').intent, TagIntent.openApp);
+    });
+    test('app names', () {
+      expect(p.parse('open the Instagram application').query, 'instagram');
+      expect(p.parse('open YouTube Music').intent, TagIntent.openApp);
+    });
+  });
+
   group('Auto mode YouTube', () {
     test('open youtube and search for a song', () {
       final c = p.parse('Hey Tag, open YouTube and search for Arijit Singh song');

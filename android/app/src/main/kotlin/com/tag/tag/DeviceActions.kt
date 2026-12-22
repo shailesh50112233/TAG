@@ -43,7 +43,8 @@ class DeviceActions(private val ctx: Context) : MethodChannel.MethodCallHandler 
                     TagAccessibilityService.instance?.tapText(call.argument<String>("text") ?: "") ?: false)
                 "globalAction" -> result.success(
                     TagAccessibilityService.instance?.global(call.argument<String>("action") ?: "") ?: false)
-                "openApp" -> result.success(openApp(call.argument<String>("target") ?: ""))
+                "openApp" -> result.success(openApp(
+                    call.argument<String>("target") ?: "", call.argument<String>("name") ?: ""))
                 "youtube" -> result.success(youtube(
                     call.argument<String>("query") ?: "", call.argument<Boolean>("play") ?: false))
                 "webSearch" -> result.success(webSearch(call.argument<String>("query") ?: ""))
@@ -79,18 +80,53 @@ class DeviceActions(private val ctx: Context) : MethodChannel.MethodCallHandler 
         from.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
     } catch (_: ActivityNotFoundException) { false } catch (_: SecurityException) { false }
 
-    private fun openApp(target: String): Boolean {
+    /**
+     * Opens an app by package id / intent action, falling back to the name the
+     * user said, matched against the labels of installed apps. Matching is
+     * forgiving: "insta gram", "whats app", "you tube music" all work, and
+     * small speech-recognition slips (one or two letters) are tolerated.
+     */
+    private fun openApp(target: String, spoken: String): Boolean {
         val pm = ctx.packageManager
-        if (target.startsWith("android.")) return launch(Intent(target)) // camera, settings…
-        pm.getLaunchIntentForPackage(target)?.let { return launch(it) }
-        // Unknown spoken name: match against installed launcher labels.
-        val name = target.lowercase().trim()
+        if (target.startsWith("android.")) { // camera, settings…
+            if (launch(Intent(target))) return true
+        } else if (target.contains('.')) {
+            pm.getLaunchIntentForPackage(target)?.let { if (launch(it)) return true }
+        }
+        val name = norm(spoken.ifBlank { target })
         if (name.isEmpty()) return false
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val match = pm.queryIntentActivities(main, 0).firstOrNull {
-            it.loadLabel(pm).toString().lowercase().contains(name)
-        } ?: return false
-        return launch(pm.getLaunchIntentForPackage(match.activityInfo.packageName) ?: return false)
+        val apps = pm.queryIntentActivities(main, 0)
+            .filter { it.activityInfo.packageName != ctx.packageName }
+            .map { it to norm(it.loadLabel(pm).toString()) }
+        fun score(label: String, pkg: String): Int = when {
+            label == name -> 0
+            label.startsWith(name) || name.startsWith(label) -> 1
+            label.contains(name) || pkg.contains(name) -> 2
+            name.length >= 4 && editDistance(label, name) <= if (name.length >= 8) 2 else 1 -> 3
+            else -> 99
+        }
+        val best = apps.map { (ri, label) -> ri to score(label, ri.activityInfo.packageName.lowercase()) }
+            .filter { it.second < 99 }
+            .minByOrNull { it.second } ?: return false
+        val pkg = best.first.activityInfo.packageName
+        return launch(pm.getLaunchIntentForPackage(pkg) ?: return false)
+    }
+
+    private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+
+    private fun editDistance(a: String, b: String): Int {
+        val d = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            var prev = d[0]
+            d[0] = i
+            for (j in 1..b.length) {
+                val tmp = d[j]
+                d[j] = minOf(d[j] + 1, d[j - 1] + 1, prev + if (a[i - 1] == b[j - 1]) 0 else 1)
+                prev = tmp
+            }
+        }
+        return d[b.length]
     }
 
     /** Opens the YouTube app on the search for [q]; with [play], starts the top video. */

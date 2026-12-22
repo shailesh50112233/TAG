@@ -24,6 +24,7 @@ enum TagIntent {
   torchOff,
   screenshot,
   lockScreen,
+  unlockPhone,
   webSearch,
   whatsapp,
   time,
@@ -74,6 +75,7 @@ class CommandParser {
     'इंस्टाग्राम': 'com.instagram.android',
     'insta': 'com.instagram.android',
     'youtube': 'com.google.android.youtube',
+    'youtube music': 'com.google.android.apps.youtube.music',
     'यूट्यूब': 'com.google.android.youtube',
     'whatsapp': 'com.whatsapp',
     'व्हाट्सएप': 'com.whatsapp',
@@ -111,15 +113,23 @@ class CommandParser {
     if (s.isEmpty) return TagCommand(TagIntent.unknown, raw: raw, hindi: hindi);
 
     // Strip a leading wake word: "hey tag", "ok tag", "टैग".
-    s = s.replaceFirst(RegExp(r'^(hey|hi|ok|okay|हे|ओके)?\s*(tag|टैग|टेग)[\s,]*'), '').trim();
+    // Recognisers often hear “Tag” as “take”, “tak”, “tech” or “tug”.
+    s = s.replaceFirst(RegExp(r'^(hey|hi|ok|okay|हे|ओके)\s*(tag|taag|tak|take|tech|tug|tagg|टैग|टेग|टेक|टाग)(?=[\s,]|$)[\s,]*|^(tag|टैग)(?=[\s,]|$)[\s,]*'), '').trim();
     if (s.isEmpty) return TagCommand(TagIntent.greeting, raw: raw, hindi: hindi);
 
     TagCommand c(TagIntent i, {String? q, String? n}) =>
         TagCommand(i, query: q, number: n, hindi: hindi, raw: raw);
 
+    // ---------- Unlock the phone ----------
+    // Checked first: “unlock my phone” contains “lock my phone”.
+    if (RegExp(r'(\bunlock\b|अनलॉक|^(my )?(phone|mobile|फ़ोन|फोन|मोबाइल) (kholo|khol do|open karo|खोलो|खोल दो)$)')
+        .hasMatch(s)) {
+      return c(TagIntent.unlockPhone);
+    }
+
     // ---------- YouTube ----------
     final yt = RegExp(r'(youtube|यूट्यूब|यू ट्यूब)');
-    if (yt.hasMatch(s) && !_isJustOpen(s, yt)) {
+    if (yt.hasMatch(s) && !_isJustOpen(s, yt) && !s.contains('youtube music')) {
       // "open YouTube and search …" / "यूट्यूब खोलो और … चलाओ": drop the opening clause only,
       // so titles that contain "and" stay intact.
       final rest = s.replaceFirst(
@@ -209,7 +219,7 @@ class CommandParser {
     if (open.hasMatch(s)) {
       final name = _stripWords(s, [
         'open', 'launch', 'start', 'kholo', 'khol do', 'open karo', 'chalu karo', 'app',
-        'खोलो', 'खोल दो', 'चालू करो', 'चालू', 'ऐप', 'को', 'the', 'please',
+        'खोलो', 'खोल दो', 'चालू करो', 'चालू', 'ऐप', 'को', 'the', 'please', 'application', 'my', 'karo',
       ]);
       return c(TagIntent.openApp, q: name);
     }

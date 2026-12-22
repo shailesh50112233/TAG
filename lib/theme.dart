@@ -57,9 +57,9 @@ class TagTheme {
     );
 
     TextStyle s(double size, FontWeight w, {Color? c, double h = 1.3}) =>
-        TextStyle(fontSize: size, fontWeight: w, color: c ?? text, height: h, letterSpacing: -0.2);
+        TextStyle(fontFamily: 'Outfit', fontSize: size, fontWeight: w, color: c ?? text, height: h, letterSpacing: -0.2);
 
-    final base = ThemeData(useMaterial3: true, colorScheme: scheme, brightness: b);
+    final base = ThemeData(useMaterial3: true, colorScheme: scheme, brightness: b, fontFamily: 'Outfit');
     return base.copyWith(
       scaffoldBackgroundColor: bg,
       appBarTheme: AppBarTheme(
@@ -93,7 +93,7 @@ class TagTheme {
           foregroundColor: Colors.white,
           minimumSize: const Size(0, 54),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          textStyle: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          textStyle: const TextStyle(fontFamily: 'Outfit', fontSize: 17, fontWeight: FontWeight.w800),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -102,7 +102,7 @@ class TagTheme {
           minimumSize: const Size(0, 44),
           side: const BorderSide(color: TagColors.brand, width: 1.4),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          textStyle: const TextStyle(fontFamily: 'Outfit', fontSize: 15, fontWeight: FontWeight.w800),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(

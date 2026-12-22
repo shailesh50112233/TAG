@@ -50,8 +50,15 @@ class Assistant extends ChangeNotifier {
   /// when Tag is closed or the screen is locked.
   bool handsFree = false;
 
-  /// Ask for the voice pass-phrase before unlocking from hands-free mode.
-  bool voiceWhenLocked = true;
+  /// Ask for the voice pass-phrase before unlocking from Auto mode.
+  bool voiceWhenLocked = false;
+
+  /// Only act on sentences that start with “Hey Tag”. Off: any command works.
+  bool requireWake = false;
+
+  /// In the background engine, replies are shown as a small on-screen
+  /// message (no sound) through this hook.
+  void Function(String text)? showNotice;
 
   /// True inside the background engine the hands-free service runs.
   bool background = false;
@@ -60,11 +67,12 @@ class Assistant extends ChangeNotifier {
     final p = await SharedPreferences.getInstance();
     await p.reload();
     lang = ListenLang.values[p.getInt('lang') ?? 0];
-    speakReplies = p.getBool('speak') ?? true;
+    speakReplies = p.getBool('speak') ?? false; // silent by default
     confirmSensitive = p.getBool('confirm') ?? true;
     darkMode = p.getBool('dark') ?? false;
     handsFree = p.getBool('handsFree') ?? false;
-    voiceWhenLocked = p.getBool('voiceWhenLocked') ?? true;
+    voiceWhenLocked = p.getBool('voiceWhenLocked') ?? false;
+    requireWake = p.getBool('requireWake') ?? false;
   }
 
   /// Minimal start-up for the hands-free service's background engine.
@@ -150,6 +158,7 @@ class Assistant extends ChangeNotifier {
     await p.setBool('dark', darkMode);
     await p.setBool('handsFree', handsFree);
     await p.setBool('voiceWhenLocked', voiceWhenLocked);
+    await p.setBool('requireWake', requireWake);
     notifyListeners();
   }
 
@@ -255,7 +264,7 @@ class Assistant extends ChangeNotifier {
             CommandParser.apps.entries
                 .firstWhere((e) => name.contains(e.key), orElse: () => const MapEntry('', ''))
                 .value;
-        final ok = await device.openApp(pkg.isEmpty ? name : pkg);
+        final ok = await device.openApp(pkg.isEmpty ? name : pkg, name: name);
         final shown = name.isEmpty ? name : name[0].toUpperCase() + name.substring(1);
         return _say(ok ? 'Opening $shown.' : 'I couldn’t find an app called $shown.',
             ok ? '$shown खोल रहा हूँ।' : '$shown नाम का ऐप नहीं मिला।',
@@ -340,6 +349,10 @@ class Assistant extends ChangeNotifier {
       case TagIntent.greeting:
         return _say('Hi! What should I do?', 'नमस्ते! बताइए क्या करूँ?', hindi: h);
 
+      case TagIntent.unlockPhone:
+        // From Auto mode the native service unlocks before we get here.
+        return _say('Phone is unlocked.', 'फ़ोन खुला है।', hindi: h, chip: 'Unlocked');
+
       case TagIntent.lockTag:
         onLockRequested?.call();
         return _say('Tag locked.', 'टैग लॉक कर दिया।', hindi: h);
@@ -368,6 +381,12 @@ class Assistant extends ChangeNotifier {
     final text = hindi ? hi : en;
     messages.add(ChatMessage(Speaker.tag, text, chip: chip, ok: ok));
     notifyListeners();
+    if (background) {
+      // Auto mode never talks: a short on-screen message instead.
+      final note = text.isNotEmpty ? text : (chip ?? '');
+      if (note.isNotEmpty) showNotice?.call(note);
+      return;
+    }
     if (speakReplies && !silent && text.isNotEmpty) {
       () async {
         try {

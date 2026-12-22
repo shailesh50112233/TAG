@@ -42,7 +42,10 @@ class DeviceController {
   Future<bool> tapText(String text) => _invoke('tapText', {'text': text});
   Future<bool> globalAction(String action) => _invoke('globalAction', {'action': action});
 
-  Future<bool> openApp(String packageOrAction) => _invoke('openApp', {'target': packageOrAction});
+  /// [name] is what the user said, used to find the app by its label when
+  /// the package isn't installed under the expected id.
+  Future<bool> openApp(String packageOrAction, {String? name}) =>
+      _invoke('openApp', {'target': packageOrAction, 'name': name ?? ''});
   /// Opens the real YouTube app, searches [q] and starts the top video.
   Future<bool> youtubePlay(String q) => _invoke('youtube', {'query': q, 'play': true});
   Future<bool> webSearch(String q) => _invoke('webSearch', {'query': q});

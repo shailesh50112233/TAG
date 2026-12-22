@@ -38,22 +38,25 @@ Replies are spoken back in the language you used.
 
 ### Auto mode (works with Tag closed, like Siri or Gemini)
 Tap **Enable** on the home banner (first turn on **Settings → Accessibility → Tag
-voice control**; Tag takes you there). Tag starts a background listening service
-(Android shows a “Tag auto mode is on” notification with a **Stop** button while
-it runs). Then, any time:
+voice control**; Tag takes you there). Tag keeps listening in the background
+(Android shows a silent “Tag auto mode is on” notification with a **Stop**
+button). Then, any time, just say the command. No “Hey Tag” is needed:
 
-1. Say **“Hey Tag, open YouTube and search for Arijit Singh song”** or
-   **“हे टैग, यूट्यूब खोलो और अरिजीत सिंह का गाना चलाओ”**.
-2. If the phone is **locked**, Tag first asks for your voice pass-phrase (voice
-   match, can be turned off), then wakes the screen and opens Android’s unlock.
-3. As soon as the phone is unlocked, the rest of the sentence runs: the real
-   YouTube app opens on that search and Tag taps the first video (skipping
-   Shorts and ads), so the song starts playing. No need to open Tag.
+- **“Open Instagram”**, “open Spotify”, “WhatsApp kholo”
+- **“Open YouTube and search for Arijit Singh song”** / “यूट्यूब खोलो और अरिजीत सिंह का गाना चलाओ”:
+  the YouTube app opens on that search and Tag taps the first video
+  (skipping Shorts and ads), so the song plays.
+- **“Unlock my phone”** / “फ़ोन खोलो”: wakes the screen and opens Android's
+  unlock (fingerprint, face or PIN; Android doesn't let any app skip it).
 
-If the phone is already unlocked, the command runs at once. “Hey Tag” on its
-own makes Tag answer “Yes?” and wait for your command. Auto mode uses
-Android’s on-device speech recognizer when the phone has one, which is faster and
-works offline.
+If the phone is locked, any command unlocks first and then runs. Ordinary
+conversation is ignored: Tag only acts on sentences it understands as commands.
+In Settings you can require “Hey Tag” first, and add a voice pass-phrase check
+before unlocking.
+
+Auto mode is **silent**: Tag mutes Android's recogniser beep and answers with a
+short vibration and an on-screen message, never with sound. Music and videos
+get their sound back the moment they start.
 
 ### Inside other apps
 Enable **Settings → Accessibility → Tag voice control**. Android then shows an
