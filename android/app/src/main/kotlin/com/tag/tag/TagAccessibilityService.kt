@@ -50,7 +50,7 @@ class TagAccessibilityService : AccessibilityService() {
         instance = this
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val cb = object : AccessibilityButtonController.AccessibilityButtonCallback() {
-                override fun onClicked(controller: AccessibilityButtonController) = listenOnce()
+                override fun onClicked(controller: AccessibilityButtonController) { listenOnce() }
             }
             accessibilityButtonController.registerAccessibilityButtonCallback(cb)
             buttonCallback = cb
