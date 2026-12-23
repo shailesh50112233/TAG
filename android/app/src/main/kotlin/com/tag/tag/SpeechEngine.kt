@@ -194,7 +194,7 @@ class SpeechEngine(private val ctx: Context, private val grammar: Grammar, priva
             while (alive) {
                 if (++sinceCheck >= 10 || mic == null) { // twice a second
                     sinceCheck = 0
-                    listen.media = audio.isMusicActive
+                    listen.media = audio.isMusicActive || testing("media") != null
                     if (!micWanted()) {
                         mic?.let { it.stop(); it.release() }
                         mic = null
@@ -208,6 +208,7 @@ class SpeechEngine(private val ctx: Context, private val grammar: Grammar, priva
                 val n = m.read(chunk, 0, CHUNK)
                 if (n < 0) { m.release(); mic = null; Thread.sleep(500); continue }
                 if (flush) { flush = false; listen.reset() }
+                testSound(chunk, n)
                 if (!deaf && n > 0) listen.take(chunk.copyOf(n))
             }
         } catch (_: InterruptedException) {
@@ -305,6 +306,29 @@ class SpeechEngine(private val ctx: Context, private val grammar: Grammar, priva
             for (p in parts) { p.copyInto(all, at); at += p.size }
             return all
         }
+    }
+
+    // Test runs only (tool/emulator_check.sh): the emulator has no microphone,
+    // so recordings are put in Tag's private folder, which only root can do.
+    private var testClip: ShortArray? = null
+    private var testAt = 0
+    private var testWait = 0
+
+    private fun testing(name: String): File? =
+        if (Log.isLoggable(TAG, Log.DEBUG)) File(ctx.filesDir, "test-$name").takeIf { it.exists() } else null
+
+    private fun testSound(chunk: ShortArray, n: Int) {
+        if (testClip == null) {
+            if (++testWait % 10 != 0) return
+            val f = testing("mic.pcm") ?: return
+            val b = java.nio.ByteBuffer.wrap(f.readBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            testClip = ShortArray(b.remaining()).also { b.get(it) }
+            testAt = 0
+            f.delete()
+        }
+        val clip = testClip ?: return
+        for (i in 0 until n) chunk[i] = if (testAt < clip.size) clip[testAt++] else 0
+        if (testAt >= clip.size) testClip = null
     }
 
     /** Test runs only: silent unless `setprop log.tag.TagEngine DEBUG` was set over USB. */
