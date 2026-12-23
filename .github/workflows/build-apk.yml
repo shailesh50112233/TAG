@@ -99,6 +99,12 @@ jobs:
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=voice
           pactl set-default-source voice.monitor
+          # The emulator doesn't find the default socket; give it an address.
+          pactl load-module module-native-protocol-tcp listen=127.0.0.1 auth-ip-acl=127.0.0.1 auth-anonymous=1
+          echo "PULSE_SERVER=tcp:127.0.0.1:4713" >> "$GITHUB_ENV"
+          echo "QEMU_PA_SERVER=tcp:127.0.0.1:4713" >> "$GITHUB_ENV"
+          echo "QEMU_AUDIO_DRV=pa" >> "$GITHUB_ENV"
+          PULSE_SERVER=tcp:127.0.0.1:4713 pactl info | grep "Server String"
           pactl info | grep Default
       - name: Install Tag and talk to it
         uses: reactivecircus/android-emulator-runner@v2
