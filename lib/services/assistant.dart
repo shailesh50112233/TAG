@@ -250,6 +250,15 @@ class Assistant extends ChangeNotifier {
   Future<void> _execute(TagCommand c) async {
     final h = c.hindi || lang == ListenLang.hindi;
 
+    // Android silently refuses to let a closed app open another one, unless
+    // its accessibility service is on. Say so instead of claiming success.
+    const opensApps = {
+      TagIntent.youtube, TagIntent.openApp, TagIntent.webSearch, TagIntent.call, TagIntent.whatsapp, //
+    };
+    if (background && opensApps.contains(c.intent) && await _needsAccessibility(() async => true, h) == null) {
+      return;
+    }
+
     if (c.sensitive && confirmSensitive && confirm != null) {
       final target = c.number ?? c.query ?? '';
       final ok = await confirm!(
@@ -407,8 +416,9 @@ class Assistant extends ChangeNotifier {
   /// Returns null (and explains) when the accessibility service is off.
   Future<bool?> _needsAccessibility(Future<bool> Function() action, bool h) async {
     if (!await device.isAccessibilityEnabled()) {
-      _say('To control other apps, turn on Tag in Accessibility settings. Opening it now.',
+      _say('To control other apps, turn on Tag in Settings → Accessibility.',
           'दूसरे ऐप चलाने के लिए Accessibility में Tag चालू करें।', hindi: h, ok: false);
+      if (background) return null; // Android wouldn't show the settings from here
       await device.openAccessibilitySettings();
       return null;
     }

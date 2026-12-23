@@ -228,6 +228,7 @@ class TagVoiceService : Service(), SpeechEngine.Listener {
     /** A small on-screen message instead of speech. */
     private fun notice(text: String) {
         if (text.isBlank()) return
+        if (Log.isLoggable(LOG, Log.DEBUG)) Log.d(LOG, "notice: $text")
         main.post { Toast.makeText(applicationContext, "Tag: $text", Toast.LENGTH_SHORT).show() }
     }
 

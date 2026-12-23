@@ -273,8 +273,12 @@ class SpeechEngine(private val ctx: Context, private val grammar: Grammar, priva
             speaking = false; loud = 0
             if (tooLong) return // a conversation, not a command
             val clip = join(sentence)
+            // From the first to the last loud moment. Measured against the
+            // sentence itself: faint noise around a short command isn't speech.
+            val loudness = sentence.map { level(it) }
+            val least = loudness.max() - 25
+            val speech = (loudness.indexOfLast { it > least } - loudness.indexOfFirst { it > least } + 1) * 0.05
             sentence.clear()
-            val speech = (clip.size - (PRE_ROLL - 2 + END_SILENCE) * CHUNK) / RATE.toDouble()
             if (speech < 0.2) return
             submit {
                 val heard = hear(clip, false)
@@ -349,10 +353,12 @@ class SpeechEngine(private val ctx: Context, private val grammar: Grammar, priva
 
     /** Free transcription (for song and people's names); slower. [done] runs on a worker thread. */
     fun dictate(clip: ShortArray, done: (List<Map<String, Any>>) -> Unit) = submit {
-        done(both { e -> Recognizer(e.model!!, RATE.toFloat()).use {
+        val free = both { e -> Recognizer(e.model!!, RATE.toFloat()).use {
             it.setWords(true)
             try { decode(it, clip) } finally { given.remove(it) }
-        } })
+        } }
+        debug { "written down: $free" }
+        done(free)
     }
 
     private fun both(f: (Ear) -> List<Map<String, Any>>): List<Map<String, Any>> =

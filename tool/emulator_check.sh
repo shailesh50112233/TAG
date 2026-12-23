@@ -9,7 +9,7 @@ log() { adb logcat -d -s TagEngine:* TagVoice:* AndroidRuntime:E flutter:*; }
 
 adb root >/dev/null; sleep 4; adb wait-for-device
 adb install -r -g "$apk" || exit 1
-adb shell setprop log.tag.TagEngine DEBUG
+adb shell setprop log.tag.TagEngine DEBUG; adb shell setprop log.tag.TagVoice DEBUG
 adb logcat -c; adb logcat -G 8M
 adb shell settings put global hide_error_dialogs 1 # the slow emulator's own launcher
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
@@ -33,6 +33,8 @@ adb shell am start -W -n $pkg/com.tag.tag.MainActivity | grep -E "Status|TotalTi
 for i in $(seq 1 60); do log | grep -q "TagVoice: listening" && break; sleep 2; done
 log | grep -q "TagVoice: listening" || { echo "FAILED: never started listening"; log | tail -80; shot failed; exit 1; }
 sleep 3; shot 2-auto-mode
+adb shell dumpsys accessibility | grep -iE "bound services|enabled services|crashed|binding services" | cut -c1-250
+adb shell settings get secure enabled_accessibility_services
 echo "== leave Tag; talk to it from another app"
 adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 4
 fails=0; files=/data/data/$pkg/files
@@ -51,7 +53,7 @@ say hey-go-home "go home"; sleep 1; shot 5-home
 say ordinary-talk ""
 say open-instagram "open instagram"
 say hey-youtube-laga-do "open youtube"; sleep 3; shot 6-youtube
-adb shell dumpsys activity activities | grep -m1 -i resumedActivity
+adb shell dumpsys activity activities | grep -m1 -i topResumedActivity
 adb shell input keyevent HOME
 say search-arijit-singh "play arijit singh on youtube"; sleep 4; shot 7-song
 echo "== while a video plays (checks the last two seconds over and over)"
