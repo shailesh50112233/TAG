@@ -119,13 +119,12 @@ class _HomeScreenState extends State<HomeScreen> {
               Positioned.fill(
                 child: IgnorePointer(
                   ignoring: _tab != i,
-                  child: TickerMode(
-                    enabled: _tab == i,
-                    child: AnimatedOpacity(
-                      opacity: _tab == i ? 1 : 0,
-                      duration: const Duration(milliseconds: 180),
-                      child: RepaintBoundary(child: p),
-                    ),
+                  // The fade must stay outside TickerMode, or a page that is
+                  // being left would stop fading and stay on top.
+                  child: AnimatedOpacity(
+                    opacity: _tab == i ? 1 : 0,
+                    duration: const Duration(milliseconds: 180),
+                    child: TickerMode(enabled: _tab == i, child: RepaintBoundary(child: p)),
                   ),
                 ),
               ),
@@ -179,6 +178,7 @@ class _NavBar extends StatelessWidget {
             const SizedBox(height: 3),
             Text(_items[i].$2,
                 maxLines: 1,
+                textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15),
                 style: TextStyle(
                     fontSize: 11.5, fontWeight: on ? FontWeight.w800 : FontWeight.w600, color: color)),
           ]),
@@ -347,6 +347,7 @@ class _HomeTabState extends State<_HomeTab> {
   }
 
   Widget _content(TextTheme t, List<Example> shown) {
+    final text = MediaQuery.textScalerOf(context); // grow with the phone's font size
     return CustomScrollView(slivers: [
       SliverToBoxAdapter(child: _Header(a)),
       SliverPersistentHeader(
@@ -362,7 +363,7 @@ class _HomeTabState extends State<_HomeTab> {
       ),
       SliverToBoxAdapter(
         child: SizedBox(
-          height: 100,
+          height: 76 + text.scale(24),
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -384,8 +385,8 @@ class _HomeTabState extends State<_HomeTab> {
       SliverPadding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
         sliver: SliverGrid.builder(
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 240, mainAxisExtent: 160, crossAxisSpacing: 12, mainAxisSpacing: 12),
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 240, mainAxisExtent: 92 + text.scale(72), crossAxisSpacing: 12, mainAxisSpacing: 12),
           itemCount: shown.length,
           itemBuilder: (_, i) => _CommandCard(key: ValueKey(shown[i].en), e: shown[i], a: a, onRun: widget.onRun),
         ),
@@ -721,6 +722,8 @@ class _CatCircle extends StatelessWidget {
           ),
           const SizedBox(height: 7),
           Text(name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
