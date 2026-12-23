@@ -74,7 +74,7 @@ class ListenerBrain {
       }
       final text = rest.map((w) => w.text).join(' ');
       final called = woke || armed;
-      final cmd = Phrases.of(h.lang)[text];
+      final cmd = Phrases.of(h.lang)[text] ?? (called ? _oneNameOff(rest, h.lang) : null);
       if (cmd != null) {
         // A real command fills the whole sentence. When Tag only recognised
         // a few words inside something longer, there are holes between them.
@@ -105,6 +105,48 @@ class ListenerBrain {
     if (open && (openWoke || !requireWake)) return Decision(Verdict.dictate, '', openWoke);
     if (wakeOnly) return const Decision(Verdict.wake, '', true);
     return Decision.ignore;
+  }
+
+  /// The engine sometimes mixes two names of the list (“उदित सिंह” for
+  /// “अरिजीत सिंह”). If a longer request for a song is right except for one
+  /// word, take the known sentence whose word is spelled most alike.
+  String? _oneNameOff(List<Word> said, String lang) {
+    if (said.length < 5) return null;
+    String? best;
+    var bestOff = 0.7; // share of letters that may differ
+    for (final MapEntry(key: phrase, value: cmd) in Phrases.of(lang).entries) {
+      if (!cmd.startsWith('play ')) continue;
+      final known = phrase.split(' ');
+      if (known.length != said.length) continue;
+      var wrong = -1, count = 0;
+      for (var i = 0; i < known.length && count < 2; i++) {
+        if (known[i] != said[i].text) {
+          wrong = i;
+          count++;
+        }
+      }
+      if (count != 1 || said[wrong].text == '[unk]') continue;
+      final off = _distance(known[wrong], said[wrong].text) / known[wrong].length;
+      if (off < bestOff) {
+        bestOff = off;
+        best = cmd;
+      }
+    }
+    return best;
+  }
+
+  static int _distance(String a, String b) {
+    var row = List.generate(b.length + 1, (i) => i);
+    for (var i = 1; i <= a.length; i++) {
+      final next = [i];
+      for (var j = 1; j <= b.length; j++) {
+        final swap = row[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1);
+        final skip = (row[j] < next[j - 1] ? row[j] : next[j - 1]) + 1;
+        next.add(swap < skip ? swap : skip);
+      }
+      row = next;
+    }
+    return row.last;
   }
 
   /// Length of sound the engine looks back at (WINDOW_MS in SpeechEngine.kt).

@@ -95,4 +95,17 @@ void main() {
       }
     }
   });
+
+  test('one mixed-up name in a song request still plays the right singer', () {
+    // Heard by the engine on Android for “hey tag open youtube and search for arijit singh song”.
+    var t = 0.0;
+    final words = [
+      for (final w in 'हे टैग ओपन यूट्यूब एंड सर्च फॉर उदित सिंह सॉन्ग'.split(' ')) Word(w, 0.95, t, t += 0.35),
+    ];
+    final d = ListenerBrain().decide([const Heard('en', []), Heard('hi', words)], speech: t);
+    expect(d.text, 'play arijit singh on youtube');
+    // Without “hey” nothing is guessed.
+    final talk = ListenerBrain().decide([Heard('hi', words.sublist(2))], speech: t - 0.7);
+    expect(talk.verdict, isNot(Verdict.command));
+  });
 }

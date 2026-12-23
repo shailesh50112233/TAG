@@ -19,8 +19,6 @@ sleep 12; shot 1-first-start
 
 echo "== switch Auto mode on"
 adb shell am force-stop $pkg
-adb shell settings put secure enabled_accessibility_services $pkg/com.tag.tag.TagAccessibilityService
-adb shell settings put secure accessibility_enabled 1
 owner=$(adb shell stat -c %u /data/data/$pkg | tr -d '\r')
 cat > prefs.xml <<X
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
@@ -33,11 +31,17 @@ adb shell am start -W -n $pkg/com.tag.tag.MainActivity | grep -E "Status|TotalTi
 for i in $(seq 1 60); do log | grep -q "TagVoice: listening" && break; sleep 2; done
 log | grep -q "TagVoice: listening" || { echo "FAILED: never started listening"; log | tail -80; shot failed; exit 1; }
 sleep 3; shot 2-auto-mode
+adb shell settings put secure enabled_accessibility_services $pkg/com.tag.tag.TagAccessibilityService
+adb shell settings put secure accessibility_enabled 1; sleep 5
 adb shell dumpsys accessibility | grep -iE "bound services|enabled services|crashed|binding services" | cut -c1-250
 adb shell settings get secure enabled_accessibility_services
 echo "== leave Tag; talk to it from another app"
 adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 4
 fails=0; files=/data/data/$pkg/files
+inFront() { # wanted package
+  local now; now=$(adb shell dumpsys activity activities | grep -m1 topResumedActivity)
+  case "$now" in *"$1"*) echo "ok    on screen: $1";; *) echo "WRONG on screen: $now (wanted $1)"; fails=$((fails + 1));; esac
+}
 say() { # clip, expected command ('' = none)
   local before after got
   before=$(log | grep -c "command:"); ffmpeg -v error -y -i "test/audio/$1.wav" -af "adelay=300,apad=pad_dur=1" -ar 16000 -ac 1 -f s16le clip.pcm
@@ -49,19 +53,19 @@ say() { # clip, expected command ('' = none)
 }
 say hey-swipe-up-next-reel "swipe up"; shot 3-after-swipe
 say awaz-badhao "volume up"; shot 4-volume
-say hey-go-home "go home"; sleep 1; shot 5-home
+say hey-go-home "go home"; sleep 1; shot 5-home; inFront launcher
 say ordinary-talk ""
 say open-instagram "open instagram"
 say hey-youtube-laga-do "open youtube"; sleep 3; shot 6-youtube
-adb shell dumpsys activity activities | grep -m1 -i topResumedActivity
+inFront com.google.android.youtube
 adb shell input keyevent HOME
-say search-arijit-singh "play arijit singh on youtube"; sleep 4; shot 7-song
+say search-arijit-singh "play arijit singh on youtube"; sleep 4; shot 7-song; inFront com.google.android.youtube
 echo "== while a video plays (checks the last two seconds over and over)"
 sleep 12 # the song command may still be looking for a video to tap
 adb shell input keyevent HOME; adb shell am start -a android.settings.SETTINGS >/dev/null
 adb shell "touch $files/test-media; chown $owner:$owner $files/test-media; restorecon $files/test-media"; sleep 2
 say hey-swipe-up-next-reel "swipe up"
-say hey-youtube-laga-do "open youtube"
+say hey-youtube-laga-do "open youtube"; sleep 2; inFront com.google.android.youtube
 say open-instagram ""
 say ordinary-talk ""
 adb shell rm "$files/test-media"
