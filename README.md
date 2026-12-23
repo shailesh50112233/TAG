@@ -91,7 +91,7 @@ accessibility button; press it while you are in Instagram or YouTube, say
 - **Auto mode stops after a reboot** until you open Tag once. Android 14 and
   later don't let a microphone service start by itself at boot.
 - **Loud videos can drown your voice.** With computer-generated test voices Tag
-  understood about 9 in 10 commands in quiet and 7–8 in 10 over a playing video.
+  understood about 9 in 10 commands in quiet and 7 in 10 over a playing video.
   Closer, clearer speech or lower volume helps. Unusual song names said in
   English are the weakest spot; the Hindi form usually works better.
 - **Listening uses battery and memory** (about 300 MB). Some phones (OnePlus,

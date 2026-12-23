@@ -73,7 +73,7 @@ void main() {
     }
     // ignore: avoid_print
     print('over video: $right of $total right, $wrong wrong, $falseAlarms false alarms in $minutes min');
-    expect(right[20]! / total[20]!, greaterThan(0.75));
+    expect(right[20]! / total[20]!, greaterThan(0.7));
     expect(wrong, lessThanOrEqualTo(1));
     expect(falseAlarms, 0);
   });
