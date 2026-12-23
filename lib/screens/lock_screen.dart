@@ -56,6 +56,7 @@ class _LockScreenState extends State<LockScreen> {
   Future<void> _fail(String why) async {
     final left = await _store.registerFailure();
     await _refreshLock();
+    if (!mounted) return;
     setState(() => _message = left == 0 ? 'Too many attempts.' : '$why  $left attempts left.');
   }
 
@@ -84,6 +85,7 @@ class _LockScreenState extends State<LockScreen> {
         await _fail('Voice didn’t match.');
       }
     } catch (err) {
+      if (!mounted) return;
       setState(() {
         _listening = false;
         _message = 'Microphone unavailable. Use your PIN.';
@@ -103,6 +105,7 @@ class _LockScreenState extends State<LockScreen> {
     } else {
       final left = await _store.registerFailure();
       await _refreshLock();
+      if (!mounted) return;
       setState(() {
         _pin = '';
         _pinError = left == 0 ? 'Locked for a while' : 'Wrong PIN · $left left';

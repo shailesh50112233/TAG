@@ -47,3 +47,6 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 release/
+
+# Speech models: tool/fetch_models.sh
+/android/app/src/main/assets/models/

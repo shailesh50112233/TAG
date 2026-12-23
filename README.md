@@ -12,7 +12,7 @@ likes inside other apps such as Instagram.
 </p>
 
 Splash → onboarding / voice training → home. The home screen has a voice search
-bar, category tabs, an Auto mode banner with an **Enable** button, “Try
+bar, category circles, an Auto mode card with a switch, “Try
 saying” command cards with **RUN** buttons, a floating green **Tap to talk** pill
 and a bottom navigation bar (Home, History, Commands, Settings).
 
@@ -36,27 +36,28 @@ and a bottom navigation bar (Home, History, Commands, Settings).
 
 Replies are spoken back in the language you used.
 
-### Auto mode (works with Tag closed, like Siri or Gemini)
-Tap **Enable** on the home banner (first turn on **Settings → Accessibility → Tag
-voice control**; Tag takes you there). Tag keeps listening in the background
-(Android shows a silent “Tag auto mode is on” notification with a **Stop**
-button). Then, any time, just say the command. No “Hey Tag” is needed:
+### Auto mode (works with Tag closed)
+Turn on the **Auto mode** switch on the home screen (Tag first takes you to
+**Settings → Accessibility → Tag voice control**, which lets it open apps and
+swipe). Then close Tag and talk:
 
-- **“Open Instagram”**, “open Spotify”, “WhatsApp kholo”
-- **“Open YouTube and search for Arijit Singh song”** / “यूट्यूब खोलो और अरिजीत सिंह का गाना चलाओ”:
-  the YouTube app opens on that search and Tag taps the first video
-  (skipping Shorts and ads), so the song plays.
-- **“Unlock my phone”** / “फ़ोन खोलो”: wakes the screen and opens Android's
-  unlock (fingerprint, face or PIN; Android doesn't let any app skip it).
+- **“Hey YouTube laga do”**, “hey play YouTube”, “open Instagram”, “हे यूट्यूब लगा दो”
+- **“Hey swipe up”**, “hey next reel”, “हे अगली रील”, “hey like this reel” while watching reels
+- **“Hey play Arijit Singh song”**: opens YouTube and starts the first video
+- “Hey pause”, “hey next song”, “volume up”, “torch on”, “go back”
+- **“Unlock my phone”**: wakes the screen and opens Android's unlock
 
-If the phone is locked, any command unlocks first and then runs. Ordinary
-conversation is ignored: Tag only acts on sentences it understands as commands.
-In Settings you can require “Hey Tag” first, and add a voice pass-phrase check
-before unlocking.
+In a quiet room “hey” is optional for clear, short commands (Settings can make it
+required). While a video or song plays, “hey” is always needed, so the video's
+own sound doesn't control the phone. Say it in one go: “hey swipe up”.
 
-Auto mode is **silent**: Tag mutes Android's recogniser beep and answers with a
-short vibration and an on-screen message, never with sound. Music and videos
-get their sound back the moment they start.
+**How it listens.** Tag opens the microphone once and recognises speech itself,
+offline, with [Vosk](https://alphacephei.com/vosk/) (one Indian-English and one
+Hindi model). It matches what it hears against its own list of commands
+(`lib/services/phrases.dart`); only song and people's names are transcribed
+freely. There is no beep and no blinking microphone icon, because Android's
+restarting speech recognizer isn't used. Android does show a steady small
+microphone dot: it does that for any app that is listening.
 
 ### Inside other apps
 Enable **Settings → Accessibility → Tag voice control**. Android then shows an
@@ -89,8 +90,13 @@ accessibility button; press it while you are in Instagram or YouTube, say
   Lock can keep a phone unlocked). Face unlock makes this nearly instant.
 - **Auto mode stops after a reboot** until you open Tag once. Android 14 and
   later don't let a microphone service start by itself at boot.
-- **Some phones beep** each time the speech recognizer restarts, and continuous
-  listening uses extra battery. Turn Auto mode off when you don't need it.
+- **Loud videos can drown your voice.** With computer-generated test voices Tag
+  understood about 9 in 10 commands in quiet and 7–8 in 10 over a playing video.
+  Closer, clearer speech or lower volume helps. Unusual song names said in
+  English are the weakest spot; the Hindi form usually works better.
+- **Listening uses battery and memory** (about 300 MB). Some phones (OnePlus,
+  Xiaomi, Oppo, Vivo, Realme) stop background apps: allow Tag under
+  Settings → Run in the background, and in the phone's own Auto-start setting.
 - In Auto mode **calls open the dialer** (you tap call), because nobody
   is there to tap “Confirm”.
 - The voiceprint is a lightweight on-device model. It reliably tells your voice
@@ -107,6 +113,7 @@ accessibility button; press it while you are in Instagram or YouTube, say
 ## Build and run
 
 ```bash
+tool/fetch_models.sh         # once: the offline speech models (~80 MB, not in git)
 flutter pub get
 flutter test                 # parser + voiceprint tests
 flutter run                  # Android device with USB debugging
@@ -124,6 +131,8 @@ lib/
   background.dart               runs commands in the Auto mode service's engine
   theme.dart                    yellow + green design system (light/dark)
   services/
+    phrases.dart                every sentence Auto mode listens for
+    listener_brain.dart         is what was heard meant for Tag? (tested on real engine output)
     command_parser.dart         English/Hindi/Hinglish → intents (unit tested)
     assistant.dart              speech-to-text, intent execution, spoken replies
     device_controller.dart      MethodChannel to Android (simulated on web)
@@ -131,11 +140,12 @@ lib/
     voice_recorder.dart         raw 16 kHz PCM capture
     security_store.dart         Keystore storage, PIN hashing, lockout
   screens/                      splash, onboarding, enroll, PIN, lock, home, settings
-  widgets/voice_orb.dart        animated voice orb + wordmark
+  widgets/                      voice orb, wordmark, press/wave/hint animations
 android/app/src/main/kotlin/com/tag/tag/
   MainActivity.kt               app engine, permissions, starts Auto mode
   DeviceActions.kt              intents: apps, YouTube, calls, contacts, volume, torch
   TagAccessibilityService.kt    swipe/tap/global actions + in-app voice button
-  TagVoiceService.kt            Auto mode: wake word, voice match, unlock, background engine
+  TagVoiceService.kt            Auto mode: background service, unlock, feedback
+  SpeechEngine.kt               open microphone + offline recognition (Vosk)
   UnlockActivity.kt             wakes the screen and asks Android to unlock
 ```

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Runs on GitHub: installs Tag on an emulator, switches Auto mode on, leaves
+# the app and speaks to it through a virtual microphone.
+set -uo pipefail
+apk="$1"; out="${2:-check}"; pkg=com.tag.assistant; mkdir -p "$out"
+shot() { adb exec-out screencap -p > "$out/$1.png"; }
+log() { adb logcat -d -s TagEngine:* TagVoice:* AndroidRuntime:E flutter:*; }
+
+adb root >/dev/null; sleep 4; adb wait-for-device
+adb install -r -g "$apk" || exit 1
+adb logcat -c; adb logcat -G 8M
+adb shell settings put global window_animation_scale 1
+echo "== first start"
+adb shell am start -W -n $pkg/com.tag.tag.MainActivity | grep -E "Status|TotalTime"
+sleep 12; shot 1-first-start
+
+echo "== switch Auto mode on"
+adb shell am force-stop $pkg
+adb shell settings put secure enabled_accessibility_services $pkg/com.tag.tag.TagAccessibilityService
+adb shell settings put secure accessibility_enabled 1
+owner=$(adb shell stat -c %u /data/data/$pkg | tr -d '\r')
+cat > prefs.xml <<X
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map><boolean name="flutter.handsFree" value="true" /></map>
+X
+adb shell mkdir -p /data/data/$pkg/shared_prefs
+adb push prefs.xml /data/data/$pkg/shared_prefs/FlutterSharedPreferences.xml >/dev/null
+adb shell "chown -R $owner:$owner /data/data/$pkg/shared_prefs; restorecon -R /data/data/$pkg/shared_prefs"
+adb shell am start -W -n $pkg/com.tag.tag.MainActivity | grep -E "Status|TotalTime"
+for i in $(seq 1 60); do log | grep -q "TagVoice: listening" && break; sleep 2; done
+log | grep -q "TagVoice: listening" || { echo "FAILED: never started listening"; log | tail -80; shot failed; exit 1; }
+sleep 3; shot 2-auto-mode
+echo "== leave Tag; talk to it from another app"
+adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 4
+fails=0
+say() { # clip, expected command ('' = none)
+  local before after got
+  before=$(log | grep -c "command:"); paplay --device=voice "test/audio/$1.wav"; sleep 5
+  got=$(log | grep "command:" | tail -n +$((before + 1)) | sed 's/.*command: //' | tr -d '\r' | paste -sd'|')
+  if [ "$got" = "$2" ]; then echo "ok    $1 -> ${got:-nothing}"; else echo "WRONG $1 -> '${got}' (wanted '$2')"; fails=$((fails + 1)); fi
+}
+say hey-swipe-up-next-reel "swipe up"; shot 3-after-swipe
+say awaz-badhao "volume up"; shot 4-volume
+say hey-go-home "go home"; sleep 1; shot 5-home
+say ordinary-talk ""
+say open-instagram "open instagram"
+say hey-youtube-laga-do "open youtube"; sleep 3; shot 6-youtube
+adb shell dumpsys activity activities | grep -m1 -i resumedActivity
+adb shell input keyevent HOME
+say search-arijit-singh "play arijit singh on youtube"; sleep 4; shot 7-song
+echo "== microphone: opened $(log | grep -c 'microphone open') time(s) in the whole session"
+adb shell dumpsys meminfo $pkg | grep -m1 "TOTAL PSS"
+adb shell "top -b -n 3 -d 2 | grep -E 'tag' " | tail -1
+echo "== crashes:"; adb logcat -d | grep -A25 "FATAL EXCEPTION\|Fatal signal" | grep -A25 -i "tag" | head -60
+log > "$out/log.txt"
+if adb logcat -d | grep -A3 "FATAL EXCEPTION" | grep -q "$pkg"; then echo "FAILED: crashed"; exit 1; fi
+echo "$fails wrong"; log | tail -40
+[ "$fails" -le 2 ]

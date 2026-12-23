@@ -48,6 +48,7 @@ class TagAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        TagVoiceService.resumeIfWanted(this) // after a phone restart
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val cb = object : AccessibilityButtonController.AccessibilityButtonCallback() {
                 override fun onClicked(controller: AccessibilityButtonController) { listenOnce() }
@@ -201,6 +202,7 @@ class TagAccessibilityService : AccessibilityService() {
     // -------------------------------------------------- in-app voice capture
 
     private fun listenOnce() = main.post {
+        TagVoiceService.instance?.let { it.arm(); return@post } // already listening
         val channel = MainActivity.channel
         if (channel == null) {
             Toast.makeText(this, "Open Tag once, then try again", Toast.LENGTH_SHORT).show()

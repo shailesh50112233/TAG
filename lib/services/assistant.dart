@@ -34,7 +34,10 @@ class Assistant extends ChangeNotifier {
   final messages = <ChatMessage>[];
   bool listening = false;
   bool sttReady = false;
-  double level = 0; // 0..1 mic level for the orb
+
+  /// 0..1 microphone level. Separate from [notifyListeners], because it
+  /// changes many times a second and only the wave needs to be redrawn.
+  final micLevel = ValueNotifier<double>(0);
   String partial = '';
 
   ListenLang lang = ListenLang.english;
@@ -94,9 +97,12 @@ class Assistant extends ChangeNotifier {
             hindi: lang == ListenLang.hindi, ok: false);
         await device.openAccessibilitySettings();
         handsFree = false;
+        // Switch it on by itself once the user comes back with the setting on.
+        _wantHandsFree = true;
         notifyListeners();
         return;
       }
+      _wantHandsFree = false;
       final ok = await device.startHandsFree();
       handsFree = ok;
       if (!ok) {
@@ -111,9 +117,31 @@ class Assistant extends ChangeNotifier {
     await savePrefs();
   }
 
+  bool _wantHandsFree = false;
+
+  /// Tag came back to the screen: catch up with what changed meanwhile
+  /// (accessibility switched on, Auto mode stopped from its notification).
+  Future<void> onResume() async {
+    if (device.simulated) return;
+    if (_wantHandsFree && await device.isAccessibilityEnabled()) return setHandsFree(true);
+    final on = await device.isHandsFreeRunning();
+    if (handsFree && !on) {
+      await loadPrefs(); // “Stop” in the notification switches the setting off
+      notifyListeners();
+    }
+  }
+
   Future<void> init() async {
     await loadPrefs();
-    if (handsFree) handsFree = await device.isHandsFreeRunning();
+    // Android may have stopped the listener while Tag was closed: start it again.
+    if (handsFree && !device.simulated && !await device.isHandsFreeRunning()) {
+      // Not awaited: Android may be asking for a permission.
+      device.startHandsFree().then((ok) async {
+        if (ok) return;
+        handsFree = false;
+        await savePrefs();
+      });
+    }
     device.setBackgroundCommandHandler((t) async {
       // Commands from the accessibility button run only while Tag is unlocked.
       if (!unlocked) {
@@ -126,14 +154,16 @@ class Assistant extends ChangeNotifier {
       sttReady = await _stt.initialize(
         onStatus: (s) {
           if (s == 'done' || s == 'notListening') {
+            if (listening) device.pauseListening(Duration.zero);
             listening = false;
-            level = 0;
+            micLevel.value = 0;
             notifyListeners();
           }
         },
         onError: (e) {
+          device.pauseListening(Duration.zero);
           listening = false;
-          level = 0;
+          micLevel.value = 0;
           notifyListeners();
         },
       );
@@ -145,7 +175,7 @@ class Assistant extends ChangeNotifier {
     } catch (_) {}
     if (messages.isEmpty) {
       messages.add(ChatMessage(Speaker.tag,
-          'Hi, I’m Tag. Tap the orb and speak in English or Hindi — try “open Instagram”, “swipe up”, or “यूट्यूब पर गाने चलाओ”.'));
+          'Hi, I’m Tag. Tap the green mic and speak in English or Hindi — try “open Instagram”, “swipe up”, or “यूट्यूब पर गाने चलाओ”.'));
     }
     notifyListeners();
   }
@@ -167,6 +197,7 @@ class Assistant extends ChangeNotifier {
   Future<void> toggleListening() async {
     if (listening) {
       await _stt.stop();
+      device.pauseListening(Duration.zero);
       listening = false;
       notifyListeners();
       return;
@@ -177,6 +208,8 @@ class Assistant extends ChangeNotifier {
       return;
     }
     await _tts.stop();
+    // One microphone: Auto mode waits while the app itself listens.
+    await device.pauseListening(const Duration(seconds: 22));
     partial = '';
     listening = true;
     notifyListeners();
@@ -185,7 +218,7 @@ class Assistant extends ChangeNotifier {
         partial = r.recognizedWords;
         if (r.finalResult) {
           listening = false;
-          level = 0;
+          micLevel.value = 0;
           final text = partial;
           partial = '';
           if (text.trim().isNotEmpty) handle(text);
@@ -194,8 +227,7 @@ class Assistant extends ChangeNotifier {
       },
       onSoundLevelChange: (l) {
         // Android reports ~-2..10 dB, web reports nothing.
-        level = ((l + 2) / 12).clamp(0.0, 1.0);
-        notifyListeners();
+        micLevel.value = ((l + 2) / 12).clamp(0.0, 1.0);
       },
       listenOptions: SpeechListenOptions(
         localeId: localeId,
@@ -317,6 +349,13 @@ class Assistant extends ChangeNotifier {
             {'up': 'आवाज़ बढ़ा दी।', 'down': 'आवाज़ कम कर दी।', 'mute': 'म्यूट कर दिया।'}[dir]!,
             hindi: h, chip: 'Volume $dir', ok: ok);
 
+      case TagIntent.media:
+        final key = c.query ?? 'pause';
+        final ok = await device.media(key);
+        return _say('', '', hindi: h, ok: ok, silent: true, chip: {
+          'pause': 'Pause', 'play': 'Play', 'next': 'Next song', 'previous': 'Previous song',
+        }[key]);
+
       case TagIntent.torchOn:
       case TagIntent.torchOff:
         final on = c.intent == TagIntent.torchOn;
@@ -408,7 +447,7 @@ class Assistant extends ChangeNotifier {
   }
 
   void clear() {
-    messages.removeRange(1, messages.length);
+    if (messages.length > 1) messages.removeRange(1, messages.length);
     notifyListeners();
   }
 }

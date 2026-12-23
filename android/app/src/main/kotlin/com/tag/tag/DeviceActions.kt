@@ -1,6 +1,7 @@
 package com.tag.tag
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -10,9 +11,11 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import android.os.PowerManager
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.text.TextUtils
+import android.view.KeyEvent
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
@@ -55,6 +58,14 @@ class DeviceActions(private val ctx: Context) : MethodChannel.MethodCallHandler 
                     call.argument<String>("number") ?: "", call.argument<String>("text") ?: ""))
                 "volume" -> result.success(volume(call.argument<String>("direction") ?: "up"))
                 "torch" -> result.success(torch(call.argument<Boolean>("on") ?: true))
+                "media" -> result.success(media(call.argument<String>("action") ?: "pause"))
+                "pauseListening" -> {
+                    TagVoiceService.instance?.pauseListening((call.argument<Number>("ms") ?: 0).toLong())
+                    result.success(true)
+                }
+                "isBatteryUnrestricted" -> result.success(ctx.getSystemService(PowerManager::class.java)
+                    .isIgnoringBatteryOptimizations(ctx.packageName))
+                "requestBatteryUnrestricted" -> result.success(requestBattery())
                 "isHandsFreeRunning" -> result.success(TagVoiceService.running)
                 "stopHandsFree" -> { TagVoiceService.stop(ctx); result.success(true) }
                 else -> result.notImplemented()
@@ -103,6 +114,7 @@ class DeviceActions(private val ctx: Context) : MethodChannel.MethodCallHandler 
             label == name -> 0
             label.startsWith(name) || name.startsWith(label) -> 1
             label.contains(name) || pkg.contains(name) -> 2
+            Sound.key(label).length >= 3 && Sound.key(label) == Sound.key(name) -> 3
             name.length >= 4 && editDistance(label, name) <= if (name.length >= 8) 2 else 1 -> 3
             else -> 99
         }
@@ -113,7 +125,7 @@ class DeviceActions(private val ctx: Context) : MethodChannel.MethodCallHandler 
         return launch(pm.getLaunchIntentForPackage(pkg) ?: return false)
     }
 
-    private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
+    private fun norm(s: String) = s.lowercase().filter { it.isLetterOrDigit() || it in '\u0900'..'\u097F' }
 
     private fun editDistance(a: String, b: String): Int {
         val d = IntArray(b.length + 1) { it }
@@ -166,7 +178,27 @@ class DeviceActions(private val ctx: Context) : MethodChannel.MethodCallHandler 
             "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
             arrayOf("%$name%"), null
         )?.use { c -> if (c.moveToFirst()) return c.getString(0) }
-        return null
+        // “राहुल” said, “Rahul” saved (or the other way round): compare how they sound.
+        val want = Sound.key(name)
+        if (want.length < 2) return null
+        var best: Pair<Int, String>? = null
+        ctx.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val full = c.getString(0) ?: continue
+                val number = c.getString(1) ?: continue
+                val rank = when {
+                    Sound.key(full) == want -> 0
+                    Sound.key(full.trim().split(" ").first()) == want -> 1
+                    else -> continue
+                }
+                if (best == null || rank < best!!.first) best = rank to number
+            }
+        }
+        return best?.second
     }
 
     private fun whatsapp(number: String, text: String): Boolean {
@@ -186,6 +218,30 @@ class DeviceActions(private val ctx: Context) : MethodChannel.MethodCallHandler 
         }
         return true
     }
+
+    /** Works in any player; Instagram has no player controls, so its reel is tapped. */
+    private fun media(action: String): Boolean {
+        val acc = TagAccessibilityService.instance
+        if (acc?.rootInActiveWindow?.packageName == "com.instagram.android") {
+            return if (action == "next" || action == "previous") acc.swipe(if (action == "next") "up" else "down")
+                else acc.tapCenter(false)
+        }
+        val key = when (action) {
+            "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            else -> KeyEvent.KEYCODE_MEDIA_PAUSE
+        }
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+        return true
+    }
+
+    @SuppressLint("BatteryLife") // listening for the user's voice is what Auto mode is
+    private fun requestBattery(): Boolean =
+        launch(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))) ||
+            launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
 
     private fun torch(on: Boolean): Boolean {
         val cm = ctx.getSystemService(Context.CAMERA_SERVICE) as CameraManager

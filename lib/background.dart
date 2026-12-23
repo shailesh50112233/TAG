@@ -2,13 +2,15 @@ import 'package:flutter/services.dart';
 
 import 'services/assistant.dart';
 import 'services/command_parser.dart';
+import 'services/listener_brain.dart';
+import 'services/phrases.dart';
 import 'services/security_store.dart';
 import 'services/voice_biometrics.dart';
 import 'services/voice_recorder.dart';
 
 /// Runs inside the Auto mode foreground service's own Flutter engine, so
 /// commands work while Tag is closed. The native service owns the
-/// microphone loop; it hands recognised sentences here.
+/// microphone and the speech engine; what they heard is judged here.
 ///
 /// Auto mode is silent: replies appear as a short on-screen message
 /// (`notice`) and the phone vibrates, nothing is spoken.
@@ -21,19 +23,34 @@ Future<void> runBackground() async {
   void notice(String text) => ch.invokeMethod('notice', text);
   assistant.showNotice = notice;
 
+  final brain = ListenerBrain();
+  List<Heard> heardIn(Map a) => [for (final h in a['heard'] as List) Heard.from(h as Map)];
+  Map<String, Object> reply(Decision d) {
+    final intent = parser.parse(d.text).intent;
+    return {
+      'verdict': d.verdict.name,
+      'text': d.text,
+      'woke': d.woke,
+      'unlock': intent == TagIntent.unlockPhone,
+      'needsUnlock': !_worksLocked.contains(intent),
+    };
+  }
+
   ch.setMethodCallHandler((call) async {
     switch (call.method) {
-      case 'classify':
-        // Is this sentence meant for Tag? 'unlock', 'command' or 'none'.
-        final a = (call.arguments as Map).cast<String, Object?>();
-        final woke = a['woke'] == true;
+      case 'heard': // one spoken sentence: is it for Tag?
+        final a = call.arguments as Map;
         await assistant.loadPrefs();
-        if (!woke && assistant.requireWake) return 'none';
-        final c = parser.parse(a['text'] as String? ?? '');
-        if (c.intent == TagIntent.unlockPhone) return 'unlock';
-        const chatter = {TagIntent.unknown, TagIntent.greeting, TagIntent.time, TagIntent.date, TagIntent.help};
-        if (chatter.contains(c.intent)) return woke && c.intent != TagIntent.unknown ? 'command' : 'none';
-        return 'command';
+        return reply(brain.decide(heardIn(a),
+            speech: (a['speech'] as num).toDouble(),
+            armed: a['armed'] == true,
+            requireWake: assistant.requireWake));
+      case 'overMedia':
+        return reply(brain.overMedia(heardIn(call.arguments as Map)));
+      case 'dictated':
+        final a = call.arguments as Map;
+        return reply(brain.dictated(heardIn(a),
+            woke: a['woke'] == true, prefer: assistant.lang == ListenLang.hindi ? 'hi' : 'en'));
       case 'command':
         await assistant.loadPrefs();
         await assistant.handle(call.arguments as String);
@@ -50,8 +67,17 @@ Future<void> runBackground() async {
     }
     return null;
   });
-  await ch.invokeMethod('ready');
+  await ch.invokeMethod('ready', {
+    'commands': {for (final l in ['en', 'hi']) l: Phrases.grammar(l)},
+    'overMedia': {for (final l in ['en', 'hi']) l: Phrases.overMedia(l)},
+  });
 }
+
+/// These don't need the phone unlocked first.
+const _worksLocked = {
+  TagIntent.volumeUp, TagIntent.volumeDown, TagIntent.mute, TagIntent.media,
+  TagIntent.torchOn, TagIntent.torchOff, TagIntent.lockScreen,
+};
 
 /// Records the pass-phrase (the native side vibrates first, no sound) and
 /// compares it with the enrolled voiceprint.

@@ -36,6 +36,7 @@ class _TagAppState extends State<TagApp> with WidgetsBindingObserver {
   final _store = SecurityStore();
   Stage _stage = Stage.loading;
   DateTime? _pausedAt;
+  late bool _dark;
 
   /// Re-lock when Tag has been in the background longer than this.
   static const _relockAfter = Duration(minutes: 5);
@@ -44,20 +45,28 @@ class _TagAppState extends State<TagApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _assistant.addListener(() => setState(() {})); // theme changes
+    _dark = _assistant.darkMode;
+    // Rebuild the whole app only when the theme changes; every screen
+    // listens for what it shows by itself.
+    _assistant.addListener(() {
+      if (_assistant.darkMode != _dark) setState(() => _dark = _assistant.darkMode);
+    });
     _boot();
   }
 
   Future<void> _boot() async {
-    // Keep the brand splash up for a beat even when boot is instant.
-    await Future.wait([_assistant.init(), Future<void>.delayed(const Duration(milliseconds: 1600))]);
+    await Future.wait([
+      _assistant.init().timeout(const Duration(seconds: 6), onTimeout: () {}),
+      Future<void>.delayed(const Duration(milliseconds: 900)), // let the brand animation finish
+    ]);
     final enrolled = await _store.isEnrolled;
-    setState(() => _stage = enrolled ? Stage.locked : Stage.onboarding);
+    if (mounted) setState(() => _stage = enrolled ? Stage.locked : Stage.onboarding);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.paused) _pausedAt = DateTime.now();
+    if (s == AppLifecycleState.resumed && _stage != Stage.loading) _assistant.onResume();
     if (s == AppLifecycleState.resumed && _pausedAt != null && _stage == Stage.ready) {
       if (DateTime.now().difference(_pausedAt!) > _relockAfter) _lock();
     }
@@ -67,6 +76,8 @@ class _TagAppState extends State<TagApp> with WidgetsBindingObserver {
     final enrolled = await _store.isEnrolled;
     setState(() => _stage = enrolled ? Stage.locked : Stage.onboarding);
   }
+
+  static final _light = TagTheme.light(), _night = TagTheme.dark();
 
   @override
   Widget build(BuildContext context) {
@@ -83,11 +94,18 @@ class _TagAppState extends State<TagApp> with WidgetsBindingObserver {
     return MaterialApp(
       title: 'Tag',
       debugShowCheckedModeBanner: false,
-      theme: TagTheme.light(),
-      darkTheme: TagTheme.dark(),
-      themeMode: _assistant.darkMode ? ThemeMode.dark : ThemeMode.light,
+      theme: _light,
+      darkTheme: _night,
+      themeMode: _dark ? ThemeMode.dark : ThemeMode.light,
       home: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 350),
+        duration: const Duration(milliseconds: 380),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeIn,
+        transitionBuilder: (child, a) => FadeTransition(
+          opacity: a,
+          child: SlideTransition(
+              position: Tween(begin: const Offset(0, 0.025), end: Offset.zero).animate(a), child: child),
+        ),
         child: KeyedSubtree(key: ValueKey(_stage), child: page),
       ),
     );

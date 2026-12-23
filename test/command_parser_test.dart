@@ -138,4 +138,41 @@ void main() {
       expect(bio.voiceprint(Float64List(VoiceBiometrics.sampleRate * 2)), isNull);
     });
   });
+
+  group('phrases people really say', () {
+    void t(String said, TagIntent intent, [String? q]) => test(said, () {
+          final c = CommandParser().parse(said);
+          expect(c.intent, intent, reason: '$c');
+          if (q != null) expect(c.query, q);
+        });
+    for (final s in ['hey youtube laga do', 'hey play youtube', 'youtube chalao', 'हे यूट्यूब लगा दो', 'हे प्ले यूट्यूब']) {
+      test(s, () {
+        final c = CommandParser().parse(s);
+        expect(c.intent, TagIntent.openApp);
+        expect(c.query, 'youtube');
+      });
+    }
+    t('hey swipe up next reel', TagIntent.swipeUp);
+    t('next reel', TagIntent.swipeUp);
+    t('हे स्वाइप अप', TagIntent.swipeUp);
+    t('नेक्स्ट रील', TagIntent.swipeUp);
+    t('अगली रील', TagIntent.swipeUp);
+    t('ऊपर करो', TagIntent.swipeUp);
+    t('पिछली रील', TagIntent.swipeDown);
+    t('play arijit singh song', TagIntent.youtube, 'arijit singh song');
+    t('play funny video', TagIntent.youtube, 'funny video');
+    t('केसरिया गाना चलाओ', TagIntent.youtube, 'केसरिया');
+    t('अरिजीत सिंह का गाना चला', TagIntent.youtube, 'अरिजीत सिंह');
+    t('open phonepe', TagIntent.openApp, 'phonepe');
+    t('open phone', TagIntent.openApp, 'phone');
+    t('ओपन जोमैटो', TagIntent.openApp, 'जोमैटो');
+    t('अनलॉक माय फोन', TagIntent.unlockPhone);
+    t('hey pause', TagIntent.media, 'pause');
+    t('गाना बंद करो', TagIntent.media, 'pause');
+    t('next song', TagIntent.media, 'next');
+    t('resume', TagIntent.media, 'play');
+    t('राहुल को फोन लगाओ', TagIntent.call, 'राहुल');
+    t('hey', TagIntent.greeting);
+    t('गो बैक', TagIntent.back);
+  });
 }

@@ -1,6 +1,5 @@
-# Builds the Tag Android app on GitHub's servers and publishes the APK.
-# Download it from the "Tag APK (latest build)" release, or from the run's
-# Artifacts section under the Actions tab.
+# Builds the Tag Android app on GitHub's servers, tries it on an emulator and
+# publishes the APK. Download it from the "Tag APK (latest build)" release.
 name: Build APK
 
 on:
@@ -34,25 +33,100 @@ jobs:
           flutter-version: 3.50.4
           cache: true
 
+      - name: Speech models (cached)
+        uses: actions/cache@v4
+        with:
+          path: android/app/src/main/assets/models
+          key: speech-models-${{ hashFiles('tool/fetch_models.sh') }}
+      - run: tool/fetch_models.sh
+
+      # The same test key every time, so a new build installs over the old one.
+      - name: Signing key for test builds (cached)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: tag-test-key-v1
+      - name: Create the test key if there is none
+        run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore \
+            -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10950 -dname "CN=Android Debug,O=Android,C=US"
+
       - run: flutter pub get
       - run: flutter test
+
       # Maven Central sometimes answers "429 Too Many Requests"; try again.
       - name: Build APK (retries on network errors)
         run: |
-          for i in 1 2 3; do
-            flutter build apk --release && exit 0
-            echo "Build attempt $i failed; retrying in 60s"; sleep 60
-          done
-          exit 1
-
-      - name: Name the APK
-        run: cp build/app/outputs/flutter-apk/app-release.apk tag.apk
+          build() {
+            for i in 1 2 3; do
+              flutter build apk --release --build-number ${{ github.run_number }}00 --target-platform "$1" && return 0
+              echo "Build attempt $i failed; retrying in 60s"; sleep 60
+            done
+            return 1
+          }
+          build android-arm,android-arm64 && cp build/app/outputs/flutter-apk/app-release.apk tag.apk
+          build android-x64 && cp build/app/outputs/flutter-apk/app-release.apk tag-emulator.apk
+          ls -la *.apk; unzip -l tag.apk | grep "\.so$"
 
       - uses: actions/upload-artifact@v4
         with:
           name: tag-apk
           path: tag.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tag-emulator-apk
+          path: tag-emulator.apk
+          retention-days: 3
 
+  try-it:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tag-emulator-apk
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Virtual microphone
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq pulseaudio pulseaudio-utils libpulse0
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=voice
+          pactl set-default-source voice.monitor
+          pactl info | grep Default
+      - name: Install Tag and talk to it
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -allow-host-audio
+          disable-animations: false
+          script: tool/emulator_check.sh tag-emulator.apk check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-check
+          path: check
+          retention-days: 7
+
+  publish:
+    needs: [build, try-it]
+    # A failed emulator run is reported, but doesn't hold back a build that compiled and passed its tests.
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tag-apk
       - name: Publish to the "latest build" release
         uses: softprops/action-gh-release@v2
         with:
@@ -60,7 +134,8 @@ jobs:
           name: Tag APK (latest build)
           prerelease: true
           body: |
-            Latest Tag build from `${{ github.ref_name }}` (commit ${{ github.sha }}).
+            Latest Tag test build from `${{ github.ref_name }}` (commit ${{ github.sha }}).
+            Emulator check: ${{ needs.try-it.result }}.
             Download **tag.apk** on your Android phone and open it to install
             (allow "Install unknown apps" for your browser when asked).
           files: tag.apk

@@ -9,18 +9,15 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioManager
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
+import android.util.Log
 import android.widget.Toast
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
@@ -29,52 +26,78 @@ import io.flutter.plugin.common.MethodChannel
 
 /**
  * Auto mode. A microphone foreground service (with a persistent
- * notification, as Android requires) that keeps listening, even when Tag is
- * closed or the screen is locked, the way Siri or Gemini do.
+ * notification, as Android requires) that keeps listening while Tag is closed
+ * and other apps are open.
  *
- *  - "Open Instagram", "open YouTube and search Arijit Singh song",
- *    "unlock my phone": no wake word needed (it can be required in Settings).
+ *  - “Hey swipe up”, “hey YouTube laga do”, “unlock my phone”.
  *  - If the phone is locked, Tag wakes the screen and opens Android's unlock
  *    (fingerprint / face / PIN; Android doesn't let any app skip it), then
  *    runs the rest of the command.
- *  - Silent: Android's recogniser beep is muted, and Tag answers with a short
- *    vibration and an on-screen message, never with sound.
+ *  - Silent and steady: [SpeechEngine] opens the microphone once. Tag answers
+ *    with a short vibration and an on-screen message.
+ *
+ * Whether a sentence is meant for Tag is decided in Dart (listener_brain.dart).
  */
-class TagVoiceService : Service() {
+class TagVoiceService : Service(), SpeechEngine.Listener {
 
     companion object {
         @Volatile var running = false
         @Volatile var instance: TagVoiceService? = null
+        private const val LOG = "TagVoice"
         private const val NOTIF_ID = 7
+        private const val RESUME_ID = 8
         private const val CHANNEL = "tag_auto_mode"
+        private const val CHANNEL_RESUME = "tag_auto_mode_resume"
         private const val ACTION_STOP = "com.tag.STOP"
-        /** "Hey Tag" and the ways recognisers commonly mishear it. */
-        private val WAKE = Regex(
-            "^.*?\\b(?:hey|hi|ok|okay)\\s*(?:tag|taag|tak|take|tech|tug|tagg)\\b[\\s,]*" +
-                "|^\\s*(?:tag|taag)\\b[\\s,]*" +
-                "|^.*?(?:हे|ओके)\\s*(?:टैग|टेग|टॅग|टेक|टाग)[\\s,]*",
-            RegexOption.IGNORE_CASE)
+        const val EXTRA_RESUME = "com.tag.RESUME_AUTO"
 
+        fun prefs(ctx: Context) = ctx.getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+        fun wanted(ctx: Context) = prefs(ctx).getBoolean("flutter.handsFree", false)
+
+        /** Only from the app itself: Android gives the microphone to services started on screen. */
         fun start(ctx: Context) {
             val i = Intent(ctx, TagVoiceService::class.java)
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
         }
 
+        /** After a restart of the phone or of Tag: try, or else ask with a notification. */
+        fun resumeIfWanted(ctx: Context) {
+            if (running || !wanted(ctx)) return
+            try { ctx.startService(Intent(ctx, TagVoiceService::class.java)) }
+            catch (_: Exception) { askToResume(ctx) }
+        }
+
         fun stop(ctx: Context) {
             ctx.stopService(Intent(ctx, TagVoiceService::class.java))
+        }
+
+        private fun askToResume(ctx: Context) {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(NotificationChannel(
+                    CHANNEL_RESUME, "Auto mode needs a tap", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    setSound(null, null)
+                })
+            }
+            val open = PendingIntent.getActivity(ctx, 2, Intent(ctx, MainActivity::class.java)
+                .putExtra(EXTRA_RESUME, true), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL_RESUME)
+                else @Suppress("DEPRECATION") Notification.Builder(ctx)
+            try {
+                nm.notify(RESUME_ID, b.setSmallIcon(R.drawable.ic_stat_tag)
+                    .setContentTitle("Tap to turn Auto mode back on")
+                    .setContentText("Android stopped Tag. It needs one tap to use the microphone again.")
+                    .setContentIntent(open).setAutoCancel(true).build())
+            } catch (_: SecurityException) {}
         }
     }
 
     private val main = Handler(Looper.getMainLooper())
     private var engine: FlutterEngine? = null
     private var bg: MethodChannel? = null
-    private var dartReady = false
-    private var recognizer: SpeechRecognizer? = null
-    private var onDevice = Build.VERSION.SDK_INT >= 33
-    private var busy = false
-    private var awaitingCommand = false
+    private var ears: SpeechEngine? = null
     private var pendingCommand: String? = null
-    private lateinit var audio: AudioManager
+    private var armedUntil = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -82,16 +105,21 @@ class TagVoiceService : Service() {
         super.onCreate()
         running = true
         instance = this
-        audio = getSystemService(AudioManager::class.java)
-        goForeground()
+        try {
+            goForeground("Getting ready…")
+        } catch (e: Exception) { // Android 14+: not allowed to use the microphone from here
+            Log.w(LOG, "foreground refused: $e")
+            askToResume(this)
+            stopSelf()
+            return
+        }
+        getSystemService(NotificationManager::class.java).cancel(RESUME_ID)
         startEngine()
-        listen()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE).edit()
-                .putBoolean("flutter.handsFree", false).apply()
+            prefs(this).edit().putBoolean("flutter.handsFree", false).apply()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -102,9 +130,8 @@ class TagVoiceService : Service() {
         running = false
         instance = null
         main.removeCallbacksAndMessages(null)
-        restoreSound()
-        recognizer?.destroy()
-        recognizer = null
+        ears?.stop()
+        ears = null
         engine?.destroy()
         engine = null
         super.onDestroy()
@@ -112,11 +139,20 @@ class TagVoiceService : Service() {
 
     // ------------------------------------------------------------ foreground
 
-    private fun goForeground() {
+    private fun goForeground(text: String) {
+        val n = notification(text)
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } else {
+            startForeground(NOTIF_ID, n)
+        }
+    }
+
+    private fun notification(text: String): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
             nm.createNotificationChannel(NotificationChannel(
-                CHANNEL, "Tag auto mode", NotificationManager.IMPORTANCE_MIN).apply {
+                CHANNEL, "Tag auto mode", NotificationManager.IMPORTANCE_LOW).apply {
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -126,20 +162,20 @@ class TagVoiceService : Service() {
             Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1,
             Intent(this, TagVoiceService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
-        val n = b.setSmallIcon(android.R.drawable.ic_btn_speak_now)
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL)
+            else @Suppress("DEPRECATION") Notification.Builder(this)
+        return b.setSmallIcon(R.drawable.ic_stat_tag)
             .setContentTitle("Tag auto mode is on")
-            .setContentText("Say “open YouTube and play Arijit Singh” or “unlock my phone”")
+            .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
             .build()
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-        } else {
-            startForeground(NOTIF_ID, n)
-        }
+    }
+
+    private fun status(text: String) = main.post {
+        if (running) getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification(text))
     }
 
     // --------------------------------------------------------- Dart engine
@@ -154,7 +190,7 @@ class TagVoiceService : Service() {
         val ch = MethodChannel(e.dartExecutor.binaryMessenger, "tag/background")
         ch.setMethodCallHandler { call, result ->
             when (call.method) {
-                "ready" -> dartReady = true
+                "ready" -> startListening(call.arguments as Map<*, *>)
                 "notice" -> notice(call.arguments as? String ?: "")
             }
             result.success(null)
@@ -165,18 +201,25 @@ class TagVoiceService : Service() {
         bg = ch
     }
 
-    /** Calls Dart and hands the reply to [done]; waits for the engine if it is still starting. */
-    private fun askDart(method: String, arg: Any?, tries: Int = 0, done: (Any?) -> Unit) {
-        val ch = bg
-        if (ch == null || !dartReady) {
-            if (tries > 40) return done(null)
-            main.postDelayed({ askDart(method, arg, tries + 1, done) }, 150)
-            return
-        }
+    /** Dart is up and says which sentences to listen for. */
+    @Suppress("UNCHECKED_CAST")
+    private fun startListening(a: Map<*, *>) {
+        if (ears != null || !running) return
+        ears = SpeechEngine(applicationContext, SpeechEngine.Grammar(
+            a["commands"] as Map<String, List<String>>, a["overMedia"] as Map<String, List<String>>), this)
+            .also { it.start() }
+    }
+
+    /** Calls Dart; [done] is always called once, with null if there is no answer in time. */
+    private fun askDart(method: String, arg: Any?, timeoutMs: Long, done: (Any?) -> Unit) {
+        val ch = bg ?: return done(null)
+        var answered = false
+        val once = { r: Any? -> if (!answered) { answered = true; done(r) } }
+        main.postDelayed({ once(null) }, timeoutMs)
         ch.invokeMethod(method, arg, object : MethodChannel.Result {
-            override fun success(r: Any?) = done(r)
-            override fun error(c: String, m: String?, d: Any?) = done(null)
-            override fun notImplemented() = done(null)
+            override fun success(r: Any?) { once(r) }
+            override fun error(c: String, m: String?, d: Any?) { Log.w(LOG, "$method: $c $m"); once(null) }
+            override fun notImplemented() { once(null) }
         })
     }
 
@@ -198,190 +241,107 @@ class TagVoiceService : Service() {
         } catch (_: Exception) {}
     }
 
-    // ------------------------------------------------- no recogniser beep
-
-    // Android's speech recogniser plays a short tone every time it starts and
-    // stops listening; restarting it all the time made the phone "bell"
-    // every few seconds. Tag mutes the streams that tone uses while it is
-    // only waiting for a command, and gives the sound back the moment music
-    // or a video starts, or when Auto mode stops.
-    private var musicMuted = false
-    private var systemMuted = false
-
-    private fun setMute(stream: Int, mute: Boolean) {
-        try {
-            audio.adjustStreamVolume(stream,
-                if (mute) AudioManager.ADJUST_MUTE else AudioManager.ADJUST_UNMUTE, 0)
-        } catch (_: Exception) {} // e.g. Do Not Disturb forbids changing a stream
-    }
-
-    private val unmuteSystem = Runnable {
-        if (systemMuted) {
-            setMute(AudioManager.STREAM_SYSTEM, false)
-            setMute(AudioManager.STREAM_NOTIFICATION, false)
-            systemMuted = false
-        }
-    }
-
-    /** Something started playing (YouTube, Spotify…): give it its sound back. */
-    private val musicWatch: Runnable = object : Runnable {
-        override fun run() {
-            if (!musicMuted) return
-            if (audio.isMusicActive) { setMute(AudioManager.STREAM_MUSIC, false); musicMuted = false }
-            else main.postDelayed(this, 800)
-        }
-    }
-
-    private fun muteBeep() {
-        if (!systemMuted) {
-            setMute(AudioManager.STREAM_SYSTEM, true)
-            setMute(AudioManager.STREAM_NOTIFICATION, true)
-            systemMuted = true
-        }
-        if (audio.isMusicActive) {
-            if (musicMuted) { setMute(AudioManager.STREAM_MUSIC, false); musicMuted = false }
-        } else if (!musicMuted) {
-            setMute(AudioManager.STREAM_MUSIC, true)
-            musicMuted = true
-            main.postDelayed(musicWatch, 800)
-        }
-        // Notifications must still be heard: only keep them muted around the tone.
-        main.removeCallbacks(unmuteSystem)
-        main.postDelayed(unmuteSystem, 1500)
-    }
-
-    private fun restoreSound() {
-        main.removeCallbacks(musicWatch)
-        if (musicMuted) { setMute(AudioManager.STREAM_MUSIC, false); musicMuted = false }
-        main.removeCallbacks(unmuteSystem)
-        unmuteSystem.run()
-    }
-
     // ------------------------------------------------------------ listening
 
-    private fun prefs() = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+    /** Something else in Tag needs the microphone; 0 gives it back early. */
+    fun pauseListening(ms: Long) { ears?.pause(ms) }
 
-    private fun hindi(): Boolean = try { prefs().getLong("flutter.lang", 0L) == 1L } catch (_: Exception) { false }
-
-    private fun newRecognizer(): SpeechRecognizer =
-        if (onDevice && Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(this) // offline: faster, private
-        else SpeechRecognizer.createSpeechRecognizer(this)
-
-    private val relistenRunnable = Runnable { listen() }
-
-    private fun listen() {
-        if (busy || !running) return
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            main.postDelayed(relistenRunnable, 10_000)
-            return
-        }
-        muteBeep()
-        val r = recognizer ?: newRecognizer().also { recognizer = it; it.setRecognitionListener(listener) }
-        r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (hindi()) "hi-IN" else "en-IN")
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
-            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName))
+    /** The next sentence is for Tag, without “hey” (accessibility button). */
+    fun arm() {
+        armedUntil = SystemClock.elapsedRealtime() + 7000
+        buzz()
+        notice("Listening…")
     }
 
-    private fun relisten(delayMs: Long = 250) {
-        main.removeCallbacks(relistenRunnable)
-        main.postDelayed(relistenRunnable, delayMs)
+    override fun onReady() {
+        Log.i(LOG, "listening")
+        status("Say “hey swipe up”, “hey YouTube laga do” or “unlock my phone”")
     }
 
-    private val listener = object : RecognitionListener {
-        override fun onResults(results: Bundle?) {
-            val alts = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: arrayListOf()
-            onHeard(alts)
-        }
+    override fun onFailed(reason: String) {
+        Log.e(LOG, "speech engine: $reason")
+        status("Couldn’t start listening. Turn Auto mode off and on again.")
+    }
 
-        override fun onError(error: Int) {
-            when (error) {
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> stopSelf()
-                12, 13 -> { // language not supported / unavailable on-device → use the online recogniser
-                    onDevice = false
-                    recognizer?.destroy(); recognizer = null
-                    relisten(300)
+    override fun onSentence(heard: List<Map<String, Any>>, speechSec: Double, clip: ShortArray) {
+        main.post {
+            if (!running) return@post
+            val armed = SystemClock.elapsedRealtime() < armedUntil
+            askDart("heard", mapOf("heard" to heard, "speech" to speechSec, "armed" to armed), 4000) { r ->
+                val d = r as? Map<*, *> ?: return@askDart
+                when (d["verdict"]) {
+                    "wake" -> arm()
+                    "dictate" -> dictate(clip, d["woke"] == true)
+                    "command" -> act(d)
                 }
-                SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> {
-                    recognizer?.destroy(); recognizer = null
-                    relisten(1200)
-                }
-                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_SERVER -> relisten(3000)
-                else -> relisten() // no match / silence: just keep listening
             }
         }
-
-        override fun onReadyForSpeech(params: Bundle?) {}
-        override fun onBeginningOfSpeech() {}
-        override fun onRmsChanged(rmsdB: Float) {}
-        override fun onBufferReceived(buffer: ByteArray?) {}
-        override fun onEndOfSpeech() {}
-        override fun onPartialResults(partialResults: Bundle?) {}
-        override fun onEvent(eventType: Int, params: Bundle?) {}
     }
 
-    private fun onHeard(alts: List<String>) {
-        if (alts.isEmpty()) return relisten()
-        if (awaitingCommand) {
-            awaitingCommand = false
-            return classifyThen(alts[0], woke = true)
-        }
-        // "Hey Tag, …" (or a mishearing of it) in any alternative?
-        val afterWake = alts.firstNotNullOfOrNull { a -> WAKE.find(a)?.let { a.substring(it.range.last + 1).trim() } }
-        if (afterWake != null) {
-            if (afterWake.isBlank()) {
-                buzz(); notice("Listening…")
-                awaitingCommand = true
-                return relisten(150)
+    override fun onOverMedia(heard: List<Map<String, Any>>) {
+        // Nearly always nothing: don't bother Dart.
+        if (heard.all { h -> (h["words"] as List<*>).none { val w = (it as Map<*, *>)["w"]; w == "hey" || w == "हे" } }) return
+        main.post {
+            if (!running) return@post
+            askDart("overMedia", mapOf("heard" to heard), 2000) { r ->
+                (r as? Map<*, *>)?.let { if (it["verdict"] == "command") act(it) }
             }
-            return classifyThen(afterWake, woke = true)
         }
-        classifyThen(alts[0], woke = false)
     }
 
-    /** Dart decides whether the sentence is a command: 'unlock', 'command' or 'none'. */
-    private fun classifyThen(text: String, woke: Boolean) {
-        busy = true
-        askDart("classify", mapOf("text" to text, "woke" to woke)) { kind ->
-            when (kind) {
-                "unlock", "command" -> process(text, kind == "unlock")
-                else -> { busy = false; relisten() } // ordinary talk, not for Tag
+    /** A song or a name was asked for: write down the same recording word by word. */
+    private fun dictate(clip: ShortArray, woke: Boolean) {
+        if (woke) buzz()
+        ears?.dictate(clip) { free ->
+            main.post {
+                if (!running) return@post
+                askDart("dictated", mapOf("heard" to free, "woke" to woke), 4000) { r ->
+                    val d = r as? Map<*, *>
+                    if (d?.get("verdict") == "command") act(d)
+                    else if (woke) notice("Didn’t catch that, please say it again")
+                }
             }
         }
     }
 
     // ------------------------------------------------------------- actions
 
-    private fun process(command: String, unlockOnly: Boolean) {
+    private var busy = false
+
+    /** Whatever happens to a command, Tag listens again after this long. */
+    private val stuck = Runnable { Log.w(LOG, "command took too long"); finish() }
+
+    private fun act(d: Map<*, *>) {
+        if (busy) return
+        val command = d["text"] as String
+        val unlock = d["unlock"] == true
+        val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        // Ordinary talk near a locked phone must not wake it up.
+        if (locked && !unlock && d["woke"] != true) return
+        Log.i(LOG, "command: $command")
         busy = true
-        recognizer?.cancel() // free the microphone
-        restoreSound()        // the command may start music or a video
+        armedUntil = 0
+        ears?.deaf = true // the microphone stays open, so its icon doesn't blink
+        main.removeCallbacks(stuck)
+        main.postDelayed(stuck, 45_000)
         buzz()
-        val km = getSystemService(KeyguardManager::class.java)
-        if (km.isKeyguardLocked) {
-            askDart("needsVoiceMatch", null) { needs ->
-                if (needs == true) {
-                    buzz(60)
-                    askDart("verifyVoice", null) { ok ->
-                        if (ok == true) unlockThen(command, unlockOnly) else finish()
-                    }
-                } else unlockThen(command, unlockOnly)
-            }
-        } else if (unlockOnly) {
-            notice("Phone is already unlocked")
-            finish()
-        } else {
-            run(command)
+        when {
+            unlock && !locked -> { notice("Phone is already unlocked"); finish() }
+            locked && d["needsUnlock"] == true -> verifyThenUnlock(if (unlock) null else command)
+            else -> run(command)
         }
     }
 
-    private fun run(command: String) = askDart("command", command) { finish() }
+    private fun verifyThenUnlock(command: String?) = askDart("needsVoiceMatch", null, 3000) { needs ->
+        if (needs != true) return@askDart unlockThen(command)
+        buzz(60)
+        askDart("verifyVoice", null, 12_000) { ok -> if (ok == true) unlockThen(command) else finish() }
+    }
 
-    private fun unlockThen(command: String, unlockOnly: Boolean) {
-        pendingCommand = if (unlockOnly) null else command.ifBlank { null }
+    private fun run(command: String) = askDart("command", command, 15_000) { finish() }
+
+    private fun unlockThen(command: String?) {
+        pendingCommand = command
         val i = Intent(this, UnlockActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         try {
@@ -395,14 +355,11 @@ class TagVoiceService : Service() {
     fun onUnlockResult(unlocked: Boolean) {
         val cmd = pendingCommand
         pendingCommand = null
-        when {
-            unlocked && cmd != null -> run(cmd)
-            else -> finish()
-        }
+        if (unlocked && cmd != null) main.postDelayed({ run(cmd) }, 300) else finish()
     }
 
     private fun finish() {
-        busy = false
-        relisten(400)
+        main.removeCallbacks(stuck)
+        main.postDelayed({ busy = false; ears?.deaf = false }, 500)
     }
 }

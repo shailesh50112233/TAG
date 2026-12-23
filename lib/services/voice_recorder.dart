@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:record/record.dart';
 
+import 'device_controller.dart';
 import 'voice_biometrics.dart';
 
 /// Records a short raw PCM16 clip of the pass-phrase for enrollment/verify.
@@ -15,6 +16,17 @@ class VoiceRecorder {
   Future<Float64List?> capture(
       {Duration duration = const Duration(milliseconds: 3200), void Function(double)? onLevel}) async {
     if (!await _rec.hasPermission()) return null;
+    // Auto mode lets go of the microphone while the passphrase is recorded.
+    final device = DeviceController();
+    await device.pauseListening(duration + const Duration(seconds: 3));
+    try {
+      return await _capture(duration, onLevel);
+    } finally {
+      await device.pauseListening(Duration.zero);
+    }
+  }
+
+  Future<Float64List?> _capture(Duration duration, void Function(double)? onLevel) async {
     final bytes = BytesBuilder(copy: false);
     final stream = await _rec.startStream(const RecordConfig(
       encoder: AudioEncoder.pcm16bits,

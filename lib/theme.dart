@@ -61,6 +61,10 @@ class TagTheme {
 
     final base = ThemeData(useMaterial3: true, colorScheme: scheme, brightness: b, fontFamily: 'Outfit');
     return base.copyWith(
+      splashFactory: InkSparkle.splashFactory,
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+      }),
       scaffoldBackgroundColor: bg,
       appBarTheme: AppBarTheme(
         backgroundColor: bg,

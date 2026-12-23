@@ -65,6 +65,18 @@ class DeviceController {
   Future<bool> volume(String direction) => _invoke('volume', {'direction': direction});
   Future<bool> torch(bool on) => _invoke('torch', {'on': on});
 
+  /// 'pause', 'play', 'next' or 'previous' in whatever app is playing.
+  Future<bool> media(String action) => _invoke('media', {'action': action});
+
+  /// Frees the microphone for the app itself; zero gives it back.
+  Future<void> pauseListening(Duration d) async {
+    if (!simulated) await _invoke('pauseListening', {'ms': d.inMilliseconds});
+  }
+
+  /// Phones that save battery aggressively stop Auto mode after a while.
+  Future<bool> isBatteryUnrestricted() async => simulated ? true : await _invoke('isBatteryUnrestricted');
+  Future<void> requestBatteryUnrestricted() => _invoke('requestBatteryUnrestricted');
+
   // Hands-free (always-listening foreground service).
   Future<bool> startHandsFree() => _invoke('startHandsFree');
   Future<bool> stopHandsFree() => _invoke('stopHandsFree');

@@ -23,6 +23,7 @@ enum TagIntent {
   torchOn,
   torchOff,
   screenshot,
+  media, // query: pause, play, next or previous
   lockScreen,
   unlockPhone,
   webSearch,
@@ -112,9 +113,14 @@ class CommandParser {
     var s = _normalise(raw);
     if (s.isEmpty) return TagCommand(TagIntent.unknown, raw: raw, hindi: hindi);
 
+    // English commands written in Devanagari: “स्वाइप अप”, “नेक्स्ट रील”.
+    s = _englishInHindi(s);
+
     // Strip a leading wake word: "hey tag", "ok tag", "टैग".
     // Recognisers often hear “Tag” as “take”, “tak”, “tech” or “tug”.
     s = s.replaceFirst(RegExp(r'^(hey|hi|ok|okay|हे|ओके)\s*(tag|taag|tak|take|tech|tug|tagg|टैग|टेग|टेक|टाग)(?=[\s,]|$)[\s,]*|^(tag|टैग)(?=[\s,]|$)[\s,]*'), '').trim();
+    // “Hey” on its own is enough: “hey swipe up”.
+    s = s.replaceFirst(RegExp(r'^(hey|hi|hello|ok|okay|please|हे|अरे|हेलो|हाय|नमस्ते)(?=\s)\s*'), '').trim();
     if (s.isEmpty) return TagCommand(TagIntent.greeting, raw: raw, hindi: hindi);
 
     TagCommand c(TagIntent i, {String? q, String? n}) =>
@@ -127,9 +133,26 @@ class CommandParser {
       return c(TagIntent.unlockPhone);
     }
 
+    // ---------- Pause / resume / next song ----------
+    const thing = r'(it|the video|video|the music|music|the song|song|playing|gaana|gana|गाना|वीडियो|म्यूजिक)';
+    if (RegExp('^(pause|stop|रुको|रोको|पॉज)( $thing)?( करो)?\$|^$thing (band karo|roko|rok do|बंद करो|बंद कर दो|रोको|रोक दो)\$').hasMatch(s)) {
+      return c(TagIntent.media, q: 'pause');
+    }
+    if (RegExp('^(resume|play|continue)( $thing)?\$|^$thing (chalao|chala do|चलाओ|चला दो|चालू करो)\$').hasMatch(s)) {
+      return c(TagIntent.media, q: 'play');
+    }
+    if (RegExp(r'^(next|agla|अगला) (song|track|gaana|gana|गाना)(?=\s|$)|^change (the )?song').hasMatch(s)) {
+      return c(TagIntent.media, q: 'next');
+    }
+    if (RegExp(r'^(previous|pichla|पिछला) (song|track|gaana|gana|गाना)(?=\s|$)').hasMatch(s)) {
+      return c(TagIntent.media, q: 'previous');
+    }
+
     // ---------- YouTube ----------
     final yt = RegExp(r'(youtube|यूट्यूब|यू ट्यूब)');
-    if (yt.hasMatch(s) && !_isJustOpen(s, yt) && !s.contains('youtube music')) {
+    // “youtube laga do”, “play youtube”: just open it.
+    if (yt.hasMatch(s) && _isJustOpen(s, yt)) return c(TagIntent.openApp, q: 'youtube');
+    if (yt.hasMatch(s) && !s.contains('youtube music')) {
       // "open YouTube and search …" / "यूट्यूब खोलो और … चलाओ": drop the opening clause only,
       // so titles that contain "and" stay intact.
       final rest = s.replaceFirst(
@@ -147,8 +170,20 @@ class CommandParser {
       return c(TagIntent.youtube, q: q.isEmpty ? null : q);
     }
 
+    // “Play Arijit Singh song”, “केसरिया गाना चलाओ”: no need to say YouTube.
+    final play = RegExp(r'^play (.+)$').firstMatch(s)?.group(1) ??
+        RegExp(r'^(.+?) (?:(?:ka |ke |का |के |की )?(?:gaana|gana|gaane|gane|song|songs|गाना|गाने|सॉन्ग|भजन|वीडियो|video) )'
+                r'(?:chalao|chala do|chala|lagao|laga do|bajao|baja do|sunao|play karo|चलाओ|चला दो|चला|लगाओ|लगा दो|लगा|बजाओ|बजा दो|सुनाओ|सुना दो)$')
+            .firstMatch(s)?.group(1) ??
+        RegExp(r'^(.+?) (?:bajao|baja do|sunao|बजाओ|बजा दो|सुनाओ|सुना दो)$').firstMatch(s)?.group(1);
+    if (play != null && !RegExp(r'^(next|previous|agla|pichla|अगला|अगली|पिछला|पिछली)(?=\s|$)').hasMatch(play) &&
+        play != 'store') {
+      return c(TagIntent.youtube, q: _stripWords(play, ['on youtube', 'please']));
+    }
+
     // ---------- Call ----------
-    if (RegExp(r'(\bcall\b|\bdial\b|\bphone\b|\bring\b|कॉल|काल|फोन|फ़ोन|डायल)').hasMatch(s) &&
+    final opening = RegExp(r'^(open|launch|start) | (kholo|khol do|खोलो|खोल दो)$').hasMatch(s);
+    if (!opening && RegExp(r'(\bcall\b|\bdial\b|\bphone\b|\bring\b|कॉल|काल|फोन|फ़ोन|डायल)').hasMatch(s) &&
         !RegExp(r'(lock|लॉक)').hasMatch(s)) {
       final number = _extractNumber(s);
       final who = _stripWords(s, [
@@ -169,10 +204,10 @@ class CommandParser {
     }
 
     // ---------- Gestures ----------
-    final up = RegExp(r'(swipe up|scroll down|next|agla|aagla|aage|upar|ऊपर|उपर|अगला|आगे|अगली)');
-    final down = RegExp(r'(swipe down|scroll up|previous|pichla|neeche|niche|नीचे|पिछला|पिछली)');
+    final up = RegExp(r'(swipe up|scroll down|next|agla|agli|aagla|aage|upar|ऊपर|उपर|अगला|आगे|अगली)');
+    final down = RegExp(r'(swipe down|scroll up|previous|pichla|pichli|neeche|niche|नीचे|पिछला|पिछली)');
     if (RegExp(r'(swipe|scroll|स्वाइप|स्क्रॉल|reel|रील|video|वीडियो|post|पोस्ट)').hasMatch(s) ||
-        RegExp(r'^(next|agla|अगला|previous|pichla|पिछला)\b').hasMatch(s)) {
+        RegExp(r'^(next|agla|agli|अगला|अगली|previous|pichla|pichli|पिछला|पिछली)(?=\s|$)|^(ऊपर|नीचे|आगे|upar|neeche|aage) (करो|कर दो|जाओ|बढ़ाओ|karo|jao|badhao)$').hasMatch(s)) {
       if (RegExp(r'(swipe left|left|baaye|बाएं|बाएँ|बायें)').hasMatch(s)) return c(TagIntent.swipeLeft);
       if (RegExp(r'(swipe right|right|daaye|दाएं|दाएँ|दायें)').hasMatch(s)) return c(TagIntent.swipeRight);
       if (down.hasMatch(s)) return c(TagIntent.swipeDown);
@@ -187,7 +222,7 @@ class CommandParser {
     }
 
     // ---------- Navigation ----------
-    if (RegExp(r'^(go )?back$|peeche jao|wapas|vapas|वापस|पीछे').hasMatch(s)) return c(TagIntent.back);
+    if (RegExp(r'^(go )?back$|^(back|बैक) (karo|jao|करो|जाओ)$|peeche jao|wapas|vapas|वापस|पीछे').hasMatch(s)) return c(TagIntent.back);
     if (RegExp(r'(home screen|go home|^home$|होम)').hasMatch(s)) return c(TagIntent.home);
     if (RegExp(r'(recent apps|recents|हाल के ऐप)').hasMatch(s)) return c(TagIntent.recents);
     if (RegExp(r'(notification|नोटिफिकेशन|सूचना)').hasMatch(s)) return c(TagIntent.notifications);
@@ -231,7 +266,7 @@ class CommandParser {
     if (RegExp(r'(what time|time kya|kitne baje|samay|टाइम|समय|कितने बजे)').hasMatch(s)) return c(TagIntent.time);
     if (RegExp(r'(what.*date|today.*date|aaj.*tarikh|तारीख|दिनांक|what day)').hasMatch(s)) return c(TagIntent.date);
     if (RegExp(r'(help|what can you do|kya kar sakte|मदद|क्या कर सकते)').hasMatch(s)) return c(TagIntent.help);
-    if (RegExp(r'^(hello|hi|hey|namaste|नमस्ते|हेलो|हाय)\b').hasMatch(s)) return c(TagIntent.greeting);
+    if (RegExp(r'^(hello|hi|hey|namaste|नमस्ते|हेलो|हाय)(?=\s|$)').hasMatch(s)) return c(TagIntent.greeting);
 
     // ---------- Web search (fallback with explicit verb) ----------
     final search = RegExp(r'^(search|google|look up|find)\b|(search karo|khojo|dhundo|सर्च करो|खोजो|ढूंढो|गूगल)');
@@ -247,6 +282,21 @@ class CommandParser {
 
   // ---------------------------------------------------------------- helpers
 
+  static const _loanWords = {
+    'स्वाइप': 'swipe', 'स्क्रॉल': 'scroll', 'डाउन': 'down', 'लेफ्ट': 'left', 'राइट': 'right',
+    'नेक्स्ट': 'next', 'प्रीवियस': 'previous', 'ओपन': 'open', 'प्ले': 'play', 'अनलॉक': 'unlock',
+    'सर्च': 'search', 'फॉर': 'for', 'एंड': 'and', 'गो': 'go', 'बैक': 'back', 'माय': 'my', 'माइ': 'my',
+    'पॉज़': 'पॉज', 'आवाज़': 'आवाज', 'फ़ोन': 'फोन',
+  };
+
+  static String _englishInHindi(String s) {
+    if (!_devanagari.hasMatch(s)) return s;
+    final out = s.split(' ').map((w) => _loanWords[w] ?? w).join(' ');
+    return out.replaceAll('swipe अप', 'swipe up').replaceAll('scroll अप', 'scroll up')
+        .replaceAll('unlock my फोन', 'unlock my phone').replaceAll('unlock फोन', 'unlock phone')
+        .replaceAll('search करो', 'सर्च करो').replaceAll('open करो', 'खोलो');
+  }
+
   bool _looksHinglish(String s) => RegExp(
           r'\b(karo|kholo|chalao|lagao|badhao|kam|ko|par|pe|mein|kya|hai|jao|agla|upar|neeche|bhejo|dikhao)\b',
           caseSensitive: false)
@@ -255,7 +305,8 @@ class CommandParser {
   bool _isJustOpen(String s, RegExp app) {
     final rest = _stripWords(s, [
       'open', 'launch', 'start', 'kholo', 'khol do', 'app', 'खोलो', 'खोल दो', 'ऐप', 'को',
-      'youtube', 'यूट्यूब', 'यू ट्यूब',
+      'youtube', 'यूट्यूब', 'यू ट्यूब', 'play', 'chalao', 'chala do', 'lagao', 'laga do', 'laga', 'chalu karo',
+      'open karo', 'karo', 'please', 'on', 'zara', 'चलाओ', 'चला दो', 'चला', 'लगाओ', 'लगा दो', 'लगा', 'चालू करो', 'करो', 'दिखाओ', 'ज़रा', 'जरा',
     ]);
     return rest.isEmpty;
   }

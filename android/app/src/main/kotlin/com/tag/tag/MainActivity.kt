@@ -41,6 +41,7 @@ class MainActivity : FlutterActivity() {
             TagVoiceService.start(this)
             result.success(true)
         } else {
+            pendingHandsFree?.success(false) // never leave an earlier request hanging
             pendingHandsFree = result
             requestPermissions(missing.toTypedArray(), REQ_HANDS_FREE)
         }
