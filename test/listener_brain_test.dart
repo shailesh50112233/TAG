@@ -98,14 +98,22 @@ void main() {
 
   test('one mixed-up name in a song request still plays the right singer', () {
     // Heard by the engine on Android for “hey tag open youtube and search for arijit singh song”.
-    var t = 0.0;
-    final words = [
-      for (final w in 'हे टैग ओपन यूट्यूब एंड सर्च फॉर उदित सिंह सॉन्ग'.split(' ')) Word(w, 0.95, t, t += 0.35),
+    const words = [
+        Word('हे', 0.95, 0.60, 0.78),
+        Word('टैग', 1.00, 0.78, 1.11),
+        Word('ओपन', 1.00, 1.14, 1.47),
+        Word('यूट्यूब', 1.00, 1.47, 1.89),
+        Word('एंड', 1.00, 2.07, 2.25),
+        Word('सर्च', 1.00, 2.25, 2.58),
+        Word('फॉर', 1.00, 2.58, 2.82),
+        Word('उदित', 0.72, 3.18, 3.39),
+        Word('सिंह', 1.00, 3.39, 3.63),
+        Word('सॉन्ग', 0.86, 3.69, 4.02),
     ];
-    final d = ListenerBrain().decide([const Heard('en', []), Heard('hi', words)], speech: t);
+    final d = ListenerBrain().decide([const Heard('en', []), Heard('hi', words)], speech: 3.4);
     expect(d.text, 'play arijit singh on youtube');
     // Without “hey” nothing is guessed.
-    final talk = ListenerBrain().decide([Heard('hi', words.sublist(2))], speech: t - 0.7);
+    final talk = ListenerBrain().decide([Heard('hi', words.sublist(2))], speech: 2.85);
     expect(talk.verdict, isNot(Verdict.command));
   });
 }

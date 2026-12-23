@@ -80,7 +80,9 @@ class ListenerBrain {
         // a few words inside something longer, there are holes between them.
         final own = woke ? h.words : rest;
         final filled = own.fold(0.0, (a, w) => a + w.end - w.start) / secs;
-        final whole = _largestGap(own) <= 0.3 && filled >= (called ? 0.5 : 0.7);
+        // In a long request people pause before the name.
+        final pause = called && rest.length >= 5 ? 0.5 : 0.3;
+        final whole = _largestGap(own) <= pause && filled >= (called ? 0.5 : 0.7);
         final conf = _mean(rest) + (agree ? 0.1 : 0);
         final low = _min(rest) + (agree ? 0.1 : 0);
         // Without “hey” it must also be clearly heard: people talk near

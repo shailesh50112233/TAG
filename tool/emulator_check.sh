@@ -10,6 +10,7 @@ log() { adb logcat -d -s TagEngine:* TagVoice:* AndroidRuntime:E flutter:*; }
 adb root >/dev/null; sleep 4; adb wait-for-device
 adb install -r -g "$apk" || exit 1
 adb shell setprop log.tag.TagEngine DEBUG; adb shell setprop log.tag.TagVoice DEBUG
+adb shell pm grant com.google.android.youtube android.permission.POST_NOTIFICATIONS # no first-run question over it
 adb logcat -c; adb logcat -G 8M
 adb shell settings put global hide_error_dialogs 1 # the slow emulator's own launcher
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
