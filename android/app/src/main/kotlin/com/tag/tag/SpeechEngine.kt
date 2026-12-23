@@ -233,6 +233,8 @@ class SpeechEngine(private val ctx: Context, private val grammar: Grammar, priva
         private var floor = -60.0
         private var sinceWindow = 0
         @Volatile private var checking = false
+        private var peak = -120.0
+        private var seen = 0
 
         fun reset() {
             recent.clear(); levels.clear(); sentence.clear()
@@ -243,6 +245,11 @@ class SpeechEngine(private val ctx: Context, private val grammar: Grammar, priva
             val db = level(c)
             // The background level follows quieter sound quickly, louder sound slowly.
             floor = if (db < floor) floor * 0.7 + db * 0.3 else minOf(floor + 0.06, db, -25.0)
+            peak = maxOf(peak, db)
+            if (++seen % 40 == 0) { // every 2 s
+                debug { "level peak=%.0f floor=%.0f media=%b speaking=%b".format(peak, floor, media, speaking) }
+                peak = -120.0
+            }
             val keep = if (media) WINDOW_MS / 50 else PRE_ROLL
             recent.addLast(c); levels.addLast(db)
             while (recent.size > keep) { recent.removeFirst(); levels.removeFirst() }
@@ -268,7 +275,11 @@ class SpeechEngine(private val ctx: Context, private val grammar: Grammar, priva
             sentence.clear()
             val speech = (clip.size - (PRE_ROLL - 2 + END_SILENCE) * CHUNK) / RATE.toDouble()
             if (speech < 0.2) return
-            submit { out.onSentence(hear(clip, false), speech, clip) }
+            submit {
+                val heard = hear(clip, false)
+                debug { "sentence %.1fs: %s".format(speech, heard) }
+                out.onSentence(heard, speech, clip)
+            }
         }
 
         private fun overMedia() {
@@ -295,6 +306,9 @@ class SpeechEngine(private val ctx: Context, private val grammar: Grammar, priva
             return all
         }
     }
+
+    /** Test runs only: silent unless `setprop log.tag.TagEngine DEBUG` was set over USB. */
+    private inline fun debug(text: () -> String) { if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, text()) }
 
     private fun submit(job: () -> Unit) {
         try {

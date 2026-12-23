@@ -8,6 +8,8 @@ log() { adb logcat -d -s TagEngine:* TagVoice:* AndroidRuntime:E flutter:*; }
 
 adb root >/dev/null; sleep 4; adb wait-for-device
 adb install -r -g "$apk" || exit 1
+adb shell setprop log.tag.TagEngine DEBUG
+adb emu avd hostmicon
 adb logcat -c; adb logcat -G 8M
 adb shell settings put global window_animation_scale 1
 echo "== first start"
@@ -30,6 +32,8 @@ adb shell am start -W -n $pkg/com.tag.tag.MainActivity | grep -E "Status|TotalTi
 for i in $(seq 1 60); do log | grep -q "TagVoice: listening" && break; sleep 2; done
 log | grep -q "TagVoice: listening" || { echo "FAILED: never started listening"; log | tail -80; shot failed; exit 1; }
 sleep 3; shot 2-auto-mode
+echo "== who records from the virtual microphone"
+pactl list short source-outputs; pactl list short sources
 echo "== leave Tag; talk to it from another app"
 adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 4
 fails=0
@@ -50,9 +54,11 @@ adb shell input keyevent HOME
 say search-arijit-singh "play arijit singh on youtube"; sleep 4; shot 7-song
 echo "== microphone: opened $(log | grep -c 'microphone open') time(s) in the whole session"
 adb shell dumpsys meminfo $pkg | grep -m1 "TOTAL PSS"
-adb shell "top -b -n 3 -d 2 | grep -E 'tag' " | tail -1
+adb shell "top -b -n 2 -d 3 -o PID,%CPU,RES,ARGS" | grep com.tag | tail -1
 echo "== crashes:"; adb logcat -d | grep -A25 "FATAL EXCEPTION\|Fatal signal" | grep -A25 -i "tag" | head -60
 log > "$out/log.txt"
 if adb logcat -d | grep -A3 "FATAL EXCEPTION" | grep -q "$pkg"; then echo "FAILED: crashed"; exit 1; fi
-echo "$fails wrong"; log | tail -40
+echo "$fails wrong"; log | tail -150
+echo "== screenshots"
+for f in "$out"/*.png; do echo "IMG $(basename "$f") $(convert "$f" -resize 270x -quality 45 jpg:- | base64 -w0)"; done
 [ "$fails" -le 2 ]

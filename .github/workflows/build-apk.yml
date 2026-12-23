@@ -95,7 +95,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Virtual microphone
         run: |
-          sudo apt-get update -q && sudo apt-get install -yq pulseaudio pulseaudio-utils libpulse0
+          sudo apt-get update -q && sudo apt-get install -yq pulseaudio pulseaudio-utils libpulse0 imagemagick
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=voice
           pactl set-default-source voice.monitor
